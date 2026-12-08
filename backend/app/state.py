@@ -100,10 +100,14 @@ class AppState:
 
 
 STATE: AppState | None = None
+_STATE_LOCK = threading.Lock()
 
 
 def get_state() -> AppState:
     global STATE
     if STATE is None:
-        STATE = AppState()
+        with _STATE_LOCK:
+            if STATE is None:
+                STATE = AppState()
     return STATE
+

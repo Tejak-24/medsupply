@@ -269,4 +269,12 @@ if _static.is_dir():
         if path and f.is_file():
             return FileResponse(f)
         return FileResponse(_static / "index.html")
-        
+
+
+
+import threading  # noqa: E402
+
+
+@app.on_event("startup")
+def _warm_up():
+    threading.Thread(target=get_state, daemon=True).start()
