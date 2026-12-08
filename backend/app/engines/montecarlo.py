@@ -7,6 +7,7 @@ For one facility x medicine it simulates N demand paths over H days:
 Demand is drawn first from a seed fixed per series, so different policies evaluated on the same
 series see the same demand paths (common random numbers).
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -20,20 +21,20 @@ HORIZON = 30
 @dataclass
 class SeriesInput:
     key: tuple
-    mu: np.ndarray                       # (H,) mean daily demand
-    k: float                             # NB shape
-    batches: list                        # [(qty, expiry_day)]  expiry_day = days from today
+    mu: np.ndarray  # (H,) mean daily demand
+    k: float  # NB shape
+    batches: list  # [(qty, expiry_day)]  expiry_day = days from today
     arrivals: list = field(default_factory=list)  # [(qty, mean_day, sd_day, expiry_day)]
     seed: int = 0
 
 
 @dataclass
 class SeriesResult:
-    first_stockout: np.ndarray           # (N,) day index of first unmet demand, H if none
-    stockout_days: np.ndarray            # (N,)
-    unmet: np.ndarray                    # (N,)
-    waste: np.ndarray                    # (N,)
-    stock_p10: np.ndarray                # (H,)
+    first_stockout: np.ndarray  # (N,) day index of first unmet demand, H if none
+    stockout_days: np.ndarray  # (N,)
+    unmet: np.ndarray  # (N,)
+    waste: np.ndarray  # (N,)
+    stock_p10: np.ndarray  # (H,)
     stock_p50: np.ndarray
     stock_p90: np.ndarray
     stockout_days_14: np.ndarray = None  # (N,) within the first 14 days
@@ -54,17 +55,30 @@ def run(inp: SeriesInput, n: int = N_PATHS, horizon: int = HORIZON) -> SeriesRes
     qty, exp, arr = [], [], []
     for q, e in inp.batches:
         if q > 0:
-            qty.append(float(q)); exp.append(float(e)); arr.append(np.zeros(n))
+            qty.append(float(q))
+            exp.append(float(e))
+            arr.append(np.zeros(n))
     for q, m, sd, e in inp.arrivals:
         if q > 0:
             day = np.maximum(np.rint(m + rng.normal(0, sd, n) if sd > 0 else np.full(n, m)), 0)
-            qty.append(float(q)); exp.append(float(e)); arr.append(day)
+            qty.append(float(q))
+            exp.append(float(e))
+            arr.append(day)
     if not qty:
         stock = np.zeros((n, horizon))
         first = np.where((demand > 0).any(1), np.argmax(demand > 0, 1), horizon)
         z = np.zeros(horizon)
-        return SeriesResult(first, (demand > 0).sum(1).astype(float), demand.sum(1), np.zeros(n), z, z, z,
-                            (demand[:, :14] > 0).sum(1).astype(float), demand[:, :14].sum(1))
+        return SeriesResult(
+            first,
+            (demand > 0).sum(1).astype(float),
+            demand.sum(1),
+            np.zeros(n),
+            z,
+            z,
+            z,
+            (demand[:, :14] > 0).sum(1).astype(float),
+            demand[:, :14].sum(1),
+        )
 
     order = np.argsort(exp, kind="stable")
     qty = np.array(qty)[order]

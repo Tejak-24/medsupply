@@ -1,4 +1,5 @@
 """Invariant and workflow tests for the MedSupply engines and API."""
+
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
@@ -53,8 +54,10 @@ def test_transfers_respect_reserve_and_expiry(state):
 def test_cold_chain_blocks_transfer_and_triggers_emergency_order(state):
     ids = [r["id"] for r in state.run["recommendations"]]
     assert "P-INSR-PHC-2" in ids
-    assert not any(t["id"].startswith("T-INSR") and t["to_id"] in
-                   list(state.ds.facilities[state.ds.facilities.type == "PHC"].id) for t in state.run["transfers"])
+    assert not any(
+        t["id"].startswith("T-INSR") and t["to_id"] in list(state.ds.facilities[state.ds.facilities.type == "PHC"].id)
+        for t in state.run["transfers"]
+    )
 
 
 def test_fefo_expiry_projection(state):
@@ -67,8 +70,9 @@ def test_montecarlo_common_random_numbers():
     inp = mc.SeriesInput(key=(1, 1), mu=np.full(30, 10.0), k=8, batches=[(50, 100)], seed=7)
     a, b = mc.run(inp), mc.run(inp)
     assert np.array_equal(a.first_stockout, b.first_stockout)
-    more = mc.SeriesInput(key=(1, 1), mu=np.full(30, 10.0), k=8, batches=[(50, 100)],
-                          arrivals=[(200, 3, 0, 300)], seed=7)
+    more = mc.SeriesInput(
+        key=(1, 1), mu=np.full(30, 10.0), k=8, batches=[(50, 100)], arrivals=[(200, 3, 0, 300)], seed=7
+    )
     assert mc.run(more).p_stockout(14) <= a.p_stockout(14)
 
 

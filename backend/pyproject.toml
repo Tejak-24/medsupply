@@ -1,0 +1,21 @@
+[project]
+name = "medsupply-backend"
+version = "1.1.0"
+description = "MedSupply: medicine stockout prediction, expiry-aware redistribution and procurement planning"
+requires-python = ">=3.10"
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+# pycodestyle, pyflakes, isort, bugbear, pyupgrade, flake8-bandit (security), simplify, comprehensions
+select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "C4"]
+ignore = ["C408"]  # dict(key=value) is used deliberately for readable payloads
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S101", "S105", "S106"]  # pytest asserts; dummy tokens in tests are not secrets
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

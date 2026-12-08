@@ -7,6 +7,7 @@ Methods compared (rolling-origin backtest, 7-day horizon, 4 weekly origins):
 The method with the lowest overall WAPE becomes the champion used by the pipeline.
 Days flagged as stocked out are censored: they are excluded from every demand estimate.
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -59,17 +60,17 @@ def series_matrix(consumption: pd.DataFrame) -> dict:
 
 def backtest(series: dict, origins: int = 4, horizon: int = 7) -> dict:
     """Rolling-origin backtest. Returns overall metrics per method and per-series WAPE of each method."""
-    abs_err = {m: 0.0 for m in METHODS}
+    abs_err = dict.fromkeys(METHODS, 0.0)
     actual_sum = 0.0
     naive_mae_denom = 0.0
     per_series = {}
     n_points = 0
     for key, s in series.items():
-        s_err = {m: 0.0 for m in METHODS}
+        s_err = dict.fromkeys(METHODS, 0.0)
         s_act = 0.0
         for o in range(origins, 0, -1):
             cut = len(s) - o * horizon
-            train, test = s.iloc[:cut], s.iloc[cut:cut + horizon]
+            train, test = s.iloc[:cut], s.iloc[cut : cut + horizon]
             mask = test.notna().values
             if mask.sum() == 0:
                 continue
@@ -89,13 +90,23 @@ def backtest(series: dict, origins: int = 4, horizon: int = 7) -> dict:
         per_series[key] = {m: (s_err[m] / s_act if s_act > 0 else np.nan) for m in METHODS}
     overall = []
     for m in METHODS:
-        overall.append(dict(method=m,
-                            mae=round(abs_err[m] / max(n_points, 1), 3),
-                            wape=round(abs_err[m] / actual_sum, 4) if actual_sum else None,
-                            mase=round(abs_err[m] / naive_mae_denom, 3) if naive_mae_denom else None))
+        overall.append(
+            dict(
+                method=m,
+                mae=round(abs_err[m] / max(n_points, 1), 3),
+                wape=round(abs_err[m] / actual_sum, 4) if actual_sum else None,
+                mase=round(abs_err[m] / naive_mae_denom, 3) if naive_mae_denom else None,
+            )
+        )
     champion = min(overall, key=lambda r: r["wape"])["method"]
-    return dict(methods=overall, champion=champion, per_series=per_series,
-                origins=origins, horizon_days=horizon, series_count=len(series))
+    return dict(
+        methods=overall,
+        champion=champion,
+        per_series=per_series,
+        origins=origins,
+        horizon_days=horizon,
+        series_count=len(series),
+    )
 
 
 def dispersion(s: pd.Series, mu: float) -> float:
@@ -126,8 +137,9 @@ def anomaly(s: pd.Series) -> dict:
     return dict(flag=flag, max_z=round(float(np.max(z)), 2), ratio=round(ratio, 2))
 
 
-def accuracy_audit(consumption: pd.DataFrame, champion: str, origins: int = 4, horizon: int = 7,
-                   seed: int = 11) -> dict:
+def accuracy_audit(
+    consumption: pd.DataFrame, champion: str, origins: int = 4, horizon: int = 7, seed: int = 11
+) -> dict:
     """Three checks that the numbers can be trusted (all on held-out weeks, train data only before each cut-off):
 
     1. Noise floor: the generator's hidden true demand rate, used as a forecast, gives the lowest error any
@@ -151,7 +163,7 @@ def accuracy_audit(consumption: pd.DataFrame, champion: str, origins: int = 4, h
         s = g["demand"].astype(float)
         for o in range(origins, 0, -1):
             cut = len(s) - o * horizon
-            train, test = s.iloc[:cut], s.iloc[cut:cut + horizon]
+            train, test = s.iloc[:cut], s.iloc[cut : cut + horizon]
             mask = test.notna().values
             if mask.sum() < horizon:
                 continue
@@ -160,7 +172,7 @@ def accuracy_audit(consumption: pd.DataFrame, champion: str, origins: int = 4, h
             err_champ += np.abs(mu - y).sum()
             actual += y.sum()
             if has_truth:
-                err_oracle += np.abs(g["true_mean"].iloc[cut:cut + horizon].values - y).sum()
+                err_oracle += np.abs(g["true_mean"].iloc[cut : cut + horizon].values - y).sum()
             k = dispersion(train, float(mu.mean()))
             p = k / (k + np.maximum(mu, 1e-9))
             lo, hi = nbinom.ppf(0.1, k, p), nbinom.ppf(0.9, k, p)
@@ -178,18 +190,30 @@ def accuracy_audit(consumption: pd.DataFrame, champion: str, origins: int = 4, h
     base = float(np.mean((outcomes.mean() - outcomes) ** 2))
     bins = []
     edges = [0, 0.1, 0.3, 0.5, 0.7, 0.9, 1.0001]
-    for a, b in zip(edges[:-1], edges[1:]):
+    for a, b in zip(edges[:-1], edges[1:], strict=True):
         sel = (probs >= a) & (probs < b)
         if sel.sum():
-            bins.append(dict(range=f"{a:.0%}-{min(b, 1):.0%}", cases=int(sel.sum()),
-                             predicted=round(float(probs[sel].mean()), 3), observed=round(float(outcomes[sel].mean()), 3)))
+            bins.append(
+                dict(
+                    range=f"{a:.0%}-{min(b, 1):.0%}",
+                    cases=int(sel.sum()),
+                    predicted=round(float(probs[sel].mean()), 3),
+                    observed=round(float(outcomes[sel].mean()), 3),
+                )
+            )
     champ_wape = err_champ / actual
     out = dict(
         champion=champion,
         champion_wape=round(champ_wape, 4),
-        interval_coverage=round(inside / max(total, 1), 3), interval_nominal=0.8,
-        stockout_calibration=dict(cases=len(probs), brier=round(brier, 4), no_skill_brier=round(base, 4),
-                                  brier_skill_score=round(1 - brier / base, 3) if base else None, bins=bins),
+        interval_coverage=round(inside / max(total, 1), 3),
+        interval_nominal=0.8,
+        stockout_calibration=dict(
+            cases=len(probs),
+            brier=round(brier, 4),
+            no_skill_brier=round(base, 4),
+            brier_skill_score=round(1 - brier / base, 3) if base else None,
+            bins=bins,
+        ),
     )
     if has_truth:
         floor = err_oracle / actual

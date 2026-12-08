@@ -23,6 +23,7 @@ Objective (minimise)
   + sum fixed_trip_cost * y
   - sum 0.8 * unit_cost * x   on batches projected to expire unused   (rescue wasting stock)
 """
+
 from __future__ import annotations
 
 import math
@@ -58,8 +59,15 @@ def solve_medicine(med: dict, facs: list, routes: dict) -> dict:
 
     recipients = [f for f in facs if need[f["id"]] > 0]
     donors = [f for f in facs if need[f["id"]] == 0 and f["usable"] - reserve[f["id"]] >= 1]
-    result = dict(medicine_id=med["id"], need=need, reserve=reserve, trips=[], shortfall={}, binding=[],
-                  status="no_need" if not recipients else "no_donor")
+    result = dict(
+        medicine_id=med["id"],
+        need=need,
+        reserve=reserve,
+        trips=[],
+        shortfall={},
+        binding=[],
+        status="no_need" if not recipients else "no_donor",
+    )
     if not recipients:
         return result
     if not donors:
@@ -107,8 +115,10 @@ def solve_medicine(med: dict, facs: list, routes: dict) -> dict:
 
     rows, lo, hi = [], [], []
 
-    def add(row, l, h):
-        rows.append(row); lo.append(l); hi.append(h)
+    def add(row, low, high):
+        rows.append(row)
+        lo.append(low)
+        hi.append(high)
 
     # batch limits
     for bid in {v["b"]["id"] for v in xs}:
@@ -145,15 +155,22 @@ def solve_medicine(med: dict, facs: list, routes: dict) -> dict:
             if (v["i"], v["j"]) == p:
                 row[k] = 1
         nj = need[p[1]]
-        up = row.copy(); up[yk] = -nj
+        up = row.copy()
+        up[yk] = -nj
         add(up, -np.inf, 0)
-        dn = row.copy(); dn[yk] = -min(20, nj)
+        dn = row.copy()
+        dn[yk] = -min(20, nj)
         add(dn, 0, np.inf)
 
     integrality = np.concatenate([np.ones(nx + ny), np.zeros(ns)])
     upper = np.concatenate([np.array(ub, float), np.ones(ny), [need[r["id"]] for r in recipients]])
-    res = milp(c, constraints=LinearConstraint(np.array(rows), lo, hi), integrality=integrality,
-               bounds=Bounds(np.zeros(n), upper), options=dict(time_limit=10))
+    res = milp(
+        c,
+        constraints=LinearConstraint(np.array(rows), lo, hi),
+        integrality=integrality,
+        bounds=Bounds(np.zeros(n), upper),
+        options=dict(time_limit=10),
+    )
     if res.x is None:
         result["status"] = "solver_failed"
         result["shortfall"] = {f["id"]: need[f["id"]] for f in recipients}
@@ -168,25 +185,46 @@ def solve_medicine(med: dict, facs: list, routes: dict) -> dict:
         if q <= 0:
             continue
         key = (v["i"], v["j"])
-        t = trips.setdefault(key, dict(from_id=v["i"], to_id=v["j"], batches=[], quantity=0,
-                                       distance_km=v["route"]["distance_km"],
-                                       travel_hours=v["route"]["travel_hours"],
-                                       cost=float(v["route"]["fixed_cost"]), rescued_units=0))
-        t["batches"].append(dict(batch_id=v["b"]["id"], batch_no=v["b"]["batch_no"], quantity=q,
-                                 expiry_day=v["b"]["expiry_day"]))
+        t = trips.setdefault(
+            key,
+            dict(
+                from_id=v["i"],
+                to_id=v["j"],
+                batches=[],
+                quantity=0,
+                distance_km=v["route"]["distance_km"],
+                travel_hours=v["route"]["travel_hours"],
+                cost=float(v["route"]["fixed_cost"]),
+                rescued_units=0,
+            ),
+        )
+        t["batches"].append(
+            dict(batch_id=v["b"]["id"], batch_no=v["b"]["batch_no"], quantity=q, expiry_day=v["b"]["expiry_day"])
+        )
         t["quantity"] += q
         t["cost"] += q * v["route"]["cost_per_unit"]
         t["rescued_units"] += min(q, v["b"]["projected_waste"])
         out_by_donor[v["i"]] = out_by_donor.get(v["i"], 0) + q
         if q >= v["cap"] and v["cap"] == v["consumable"] and v["consumable"] < v["b"]["qty"]:
-            result["binding"].append(dict(kind="use_before_expiry", facility_id=v["j"], batch_no=v["b"]["batch_no"],
-                                          detail=f"recipient can only use {v['consumable']} units of batch "
-                                                 f"{v['b']['batch_no']} before it expires"))
+            result["binding"].append(
+                dict(
+                    kind="use_before_expiry",
+                    facility_id=v["j"],
+                    batch_no=v["b"]["batch_no"],
+                    detail=f"recipient can only use {v['consumable']} units of batch "
+                    f"{v['b']['batch_no']} before it expires",
+                )
+            )
     for d_id, out in out_by_donor.items():
         if d_id in avail and avail[d_id] - out < 1:
-            result["binding"].append(dict(kind="donor_reserve", facility_id=d_id,
-                                          detail=f"donor keeps its {RESERVE_DAYS}-day reserve of "
-                                                 f"{math.ceil(reserve[d_id])} units; no more can be released"))
+            result["binding"].append(
+                dict(
+                    kind="donor_reserve",
+                    facility_id=d_id,
+                    detail=f"donor keeps its {RESERVE_DAYS}-day reserve of "
+                    f"{math.ceil(reserve[d_id])} units; no more can be released",
+                )
+            )
     for r in recipients:
         s = float(res.x[ridx[r["id"]]])
         if s > 0.5:

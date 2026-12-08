@@ -3,6 +3,7 @@
 For each facility x medicine, batches are consumed in First-Expiry-First-Out order at the
 forecast mean daily demand. Units still in a batch on its expiry date are projected waste.
 """
+
 from __future__ import annotations
 
 import pandas as pd
@@ -18,19 +19,40 @@ def project(batches: pd.DataFrame, daily_mean: dict, as_of) -> pd.DataFrame:
         for _, b in g.sort_values("expiry_date").iterrows():
             dte = (b.expiry_date - as_of).days
             if dte <= 0:
-                out.append(dict(batch_id=b.id, facility_id=f, medicine_id=m, batch_no=b.batch_no,
-                                quantity=int(b.quantity), expiry_date=b.expiry_date, days_to_expiry=dte,
-                                projected_use=0, projected_waste=int(b.quantity), unit_cost=b.unit_cost))
+                out.append(
+                    dict(
+                        batch_id=b.id,
+                        facility_id=f,
+                        medicine_id=m,
+                        batch_no=b.batch_no,
+                        quantity=int(b.quantity),
+                        expiry_date=b.expiry_date,
+                        days_to_expiry=dte,
+                        projected_use=0,
+                        projected_waste=int(b.quantity),
+                        unit_cost=b.unit_cost,
+                    )
+                )
                 continue
             start = max(day, 0.0)
             capacity = max(dte - start, 0.0) * mu
             use = min(float(b.quantity), capacity)
             waste = float(b.quantity) - use
             day = start + (use / mu if mu > 0 else 0.0)
-            out.append(dict(batch_id=b.id, facility_id=f, medicine_id=m, batch_no=b.batch_no,
-                            quantity=int(b.quantity), expiry_date=b.expiry_date, days_to_expiry=dte,
-                            projected_use=int(round(use)), projected_waste=int(round(waste)),
-                            unit_cost=b.unit_cost))
+            out.append(
+                dict(
+                    batch_id=b.id,
+                    facility_id=f,
+                    medicine_id=m,
+                    batch_no=b.batch_no,
+                    quantity=int(b.quantity),
+                    expiry_date=b.expiry_date,
+                    days_to_expiry=dte,
+                    projected_use=int(round(use)),
+                    projected_waste=int(round(waste)),
+                    unit_cost=b.unit_cost,
+                )
+            )
     df = pd.DataFrame(out)
     if not df.empty:
         df["waste_value"] = (df.projected_waste * df.unit_cost).round(2)

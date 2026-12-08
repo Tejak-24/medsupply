@@ -9,6 +9,7 @@ All data is simulated. Deterministic for a given seed. Planted demonstration cas
   6. PHC-2 has ~3 days of insulin; cold-chain rules block transfers, so an emergency order is needed.
   5. PHC-2 had a Paracetamol stockout ~2 months ago (censored demand in history).
 """
+
 from __future__ import annotations
 
 import math
@@ -18,7 +19,7 @@ from datetime import date, timedelta
 import numpy as np
 import pandas as pd
 
-AS_OF = date(2026, 12, 8)          # "today" in the simulation
+AS_OF = date(2026, 12, 8)  # "today" in the simulation
 HISTORY_DAYS = 180
 CURRENCY = "INR"
 
@@ -74,7 +75,7 @@ class Dataset:
     routes: pd.DataFrame
     events: list = field(default_factory=list)
 
-    def copy(self) -> "Dataset":
+    def copy(self) -> Dataset:
         return Dataset(
             as_of=self.as_of,
             facilities=self.facilities.copy(),
@@ -101,13 +102,25 @@ def generate(seed: int = 42) -> Dataset:
     fac = pd.DataFrame(FACILITIES, columns=["code", "name", "type", "lat", "lon", "demand_mult"])
     fac.insert(0, "id", range(1, len(fac) + 1))
     fac["has_cold_chain"] = fac["type"].isin(["WAREHOUSE", "DISTRICT_HOSPITAL", "CHC"]).astype(int)
-    med = pd.DataFrame(MEDICINES, columns=["code", "name", "category", "unit_cost", "ven", "shelf_life_days",
-                                           "base_daily", "pack_size", "cold_chain"])
+    med = pd.DataFrame(
+        MEDICINES,
+        columns=[
+            "code",
+            "name",
+            "category",
+            "unit_cost",
+            "ven",
+            "shelf_life_days",
+            "base_daily",
+            "pack_size",
+            "cold_chain",
+        ],
+    )
     med.insert(0, "id", range(1, len(med) + 1))
     sup = pd.DataFrame(SUPPLIERS, columns=["id", "name", "lead_mean", "lead_sd", "is_emergency", "price_mult"])
 
-    fid = dict(zip(fac.code, fac.id))
-    mid = dict(zip(med.code, med.id))
+    fid = dict(zip(fac.code, fac.id, strict=True))
+    mid = dict(zip(med.code, med.id, strict=True))
 
     # ---- routes (road distance ~ 1.3 x straight line) ----
     routes = []
@@ -116,10 +129,17 @@ def generate(seed: int = 42) -> Dataset:
             if a.id == b.id:
                 continue
             km = round(_haversine_km(a.lat, a.lon, b.lat, b.lon) * 1.3, 1)
-            routes.append(dict(from_id=a.id, to_id=b.id, distance_km=km,
-                               travel_hours=round(km / 35.0 + 0.5, 2),
-                               cost_per_unit=0.15, fixed_cost=round(400 + 14 * km, 0),
-                               cold_chain=int(a.has_cold_chain and b.has_cold_chain)))
+            routes.append(
+                dict(
+                    from_id=a.id,
+                    to_id=b.id,
+                    distance_km=km,
+                    travel_hours=round(km / 35.0 + 0.5, 2),
+                    cost_per_unit=0.15,
+                    fixed_cost=round(400 + 14 * km, 0),
+                    cold_chain=int(a.has_cold_chain and b.has_cold_chain),
+                )
+            )
     routes = pd.DataFrame(routes)
 
     # ---- consumption history ----
@@ -153,19 +173,25 @@ def generate(seed: int = 42) -> Dataset:
     cons = pd.DataFrame(rows, columns=["facility_id", "medicine_id", "date", "qty", "stocked_out", "true_mean"])
 
     # ---- batches ----
-    recent_mean = (cons[cons.date >= AS_OF - timedelta(days=28)]
-                   .groupby(["facility_id", "medicine_id"]).qty.mean())
+    recent_mean = cons[cons.date >= AS_OF - timedelta(days=28)].groupby(["facility_id", "medicine_id"]).qty.mean()
     batches = []
     bid = 1
 
     def add_batch(f_id, m_id, qty, expiry_days, received_days_ago=30):
         nonlocal bid
         mrow = med[med.id == m_id].iloc[0]
-        batches.append(dict(id=bid, facility_id=f_id, medicine_id=m_id,
-                            batch_no=f"{mrow.code}-{24000 + bid}", quantity=int(max(qty, 0)),
-                            received_date=AS_OF - timedelta(days=received_days_ago),
-                            expiry_date=AS_OF + timedelta(days=int(expiry_days)),
-                            unit_cost=float(mrow.unit_cost)))
+        batches.append(
+            dict(
+                id=bid,
+                facility_id=f_id,
+                medicine_id=m_id,
+                batch_no=f"{mrow.code}-{24000 + bid}",
+                quantity=int(max(qty, 0)),
+                received_date=AS_OF - timedelta(days=received_days_ago),
+                expiry_date=AS_OF + timedelta(days=int(expiry_days)),
+                unit_cost=float(mrow.unit_cost),
+            )
+        )
         bid += 1
 
     for _, f in fac.iterrows():
@@ -191,32 +217,23 @@ def generate(seed: int = 42) -> Dataset:
                 add_batch(f.id, m.id, total * share, rng.integers(60, 400))
                 add_batch(f.id, m.id, total * (1 - share), rng.integers(250, 650))
 
-    b = pd.DataFrame(batches)
+    def clear(f_code: str, m_code: str) -> None:
+        """Remove the generated batches of one facility x medicine before planting a demo case."""
+        batches[:] = [b for b in batches if (b["facility_id"], b["medicine_id"]) != (fid[f_code], mid[m_code])]
+
     # planted case 1: PHC-3 amoxicillin ~4 days at spiked demand
-    sel = (b.facility_id == fid["PHC-3"]) & (b.medicine_id == mid["AMX500"])
-    b = b[~sel]
-    batches = b.to_dict("records")
+    clear("PHC-3", "AMX500")
     add_batch(fid["PHC-3"], mid["AMX500"], 140, 210)
-    # planted case 2: CHC-2 amoxicillin surplus, big batch expiring in 45 days
-    b = pd.DataFrame(batches)
-    sel = (b.facility_id == fid["CHC-2"]) & (b.medicine_id == mid["AMX500"])
-    b = b[~sel]
-    batches = b.to_dict("records")
+    # planted case 2: CHC-2 amoxicillin batch expiring in 12 days that it cannot fully use
+    clear("CHC-2", "AMX500")
     add_batch(fid["CHC-2"], mid["AMX500"], 520, 12, received_days_ago=700)
     add_batch(fid["CHC-2"], mid["AMX500"], 130, 420)
     # planted case 4: PHC-5 low on ORS (~6 days)
-    b = pd.DataFrame(batches)
-    sel = (b.facility_id == fid["PHC-5"]) & (b.medicine_id == mid["ORS"])
-    b = b[~sel]
-    batches = b.to_dict("records")
-    ors_mu = recent_mean.get((fid["PHC-5"], mid["ORS"]), 16)
-    add_batch(fid["PHC-5"], mid["ORS"], ors_mu * 6, 300)
+    clear("PHC-5", "ORS")
+    add_batch(fid["PHC-5"], mid["ORS"], recent_mean.get((fid["PHC-5"], mid["ORS"]), 16) * 6, 300)
     # planted case 6: PHC-2 has ~3 days of insulin; PHC routes are not cold-chain capable, so no transfer
     # is possible and the procurement engine must raise an emergency order
-    b = pd.DataFrame(batches)
-    sel = (b.facility_id == fid["PHC-2"]) & (b.medicine_id == mid["INSR"])
-    b = b[~sel]
-    batches = b.to_dict("records")
+    clear("PHC-2", "INSR")
     add_batch(fid["PHC-2"], mid["INSR"], 1, 200)
     # a second near-expiry case: DH oxytocin batch expiring in 20 days
     add_batch(fid["DH-1"], mid["OXY10"], 160, 20, received_days_ago=500)
@@ -235,21 +252,41 @@ def generate(seed: int = 42) -> Dataset:
                 mu = recent_mean.get((f.id, m.id), 20)
                 qty = int(math.ceil(max(mu, 1) * 21 / m.pack_size) * m.pack_size)
                 if f.code == "WH-1":
-                    qty = int(math.ceil(recent_mean.xs(m.id, level="medicine_id").sum() * 21 / m.pack_size) * m.pack_size)
+                    qty = int(
+                        math.ceil(recent_mean.xs(m.id, level="medicine_id").sum() * 21 / m.pack_size) * m.pack_size
+                    )
                 expected = int(rng.integers(3, 12))
                 delay = 0
                 if m.code == "AMX500" and f.code in ("PHC-3", "WH-1"):
                     sup_id, expected, delay = 1, 3, 10
-                orders.append(dict(id=oid, supplier_id=sup_id, facility_id=f.id, medicine_id=m.id,
-                                   quantity=qty, order_date=AS_OF - timedelta(days=4),
-                                   expected_day=expected, delay_days=delay, status="DELAYED" if delay else "ORDERED"))
+                orders.append(
+                    dict(
+                        id=oid,
+                        supplier_id=sup_id,
+                        facility_id=f.id,
+                        medicine_id=m.id,
+                        quantity=qty,
+                        order_date=AS_OF - timedelta(days=4),
+                        expected_day=expected,
+                        delay_days=delay,
+                        status="DELAYED" if delay else "ORDERED",
+                    )
+                )
                 oid += 1
     orders = pd.DataFrame(orders)
 
     events = [
-        dict(type="SUPPLIER_DELAY", supplier="MedLife Distributors", medicine="Amoxicillin 500 mg capsule",
-             detail="Deliveries delayed 10 days (planted demo case)"),
-        dict(type="DEMAND_SURGE", facility="PHC Moti Nagar", medicine="Amoxicillin 500 mg capsule",
-             detail="Respiratory cases: demand ~1.8x for the last 6 days (planted demo case)"),
+        dict(
+            type="SUPPLIER_DELAY",
+            supplier="MedLife Distributors",
+            medicine="Amoxicillin 500 mg capsule",
+            detail="Deliveries delayed 10 days (planted demo case)",
+        ),
+        dict(
+            type="DEMAND_SURGE",
+            facility="PHC Moti Nagar",
+            medicine="Amoxicillin 500 mg capsule",
+            detail="Respiratory cases: demand ~1.8x for the last 6 days (planted demo case)",
+        ),
     ]
     return Dataset(AS_OF, fac, med, sup, batches, cons, orders, routes, events)

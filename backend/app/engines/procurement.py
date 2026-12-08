@@ -9,6 +9,7 @@ Service level by VEN class: Vital 99%, Essential 95%, Non-essential 90%.
 Order is placed when position < ROP + demand over the review period (periodic review).
 URGENT when P(stockout before the regular supplier can deliver) > 0.5 -> emergency supplier.
 """
+
 from __future__ import annotations
 
 import math
@@ -17,8 +18,9 @@ Z = {"V": 2.326, "E": 1.645, "N": 1.2816}
 REVIEW_DAYS = 14
 
 
-def plan_item(mu: float, sd: float, position: float, med: dict, supplier: dict, emergency: dict,
-              p_stockout_before_delivery: float) -> dict | None:
+def plan_item(
+    mu: float, sd: float, position: float, med: dict, supplier: dict, emergency: dict, p_stockout_before_delivery: float
+) -> dict | None:
     if mu <= 0:
         return None
     z = Z.get(med["ven"], 1.645)
@@ -39,8 +41,17 @@ def plan_item(mu: float, sd: float, position: float, med: dict, supplier: dict, 
     pack = int(med["pack_size"]) or 1
     q = int(math.ceil(q / pack) * pack)
     price = med["unit_cost"] * chosen["price_mult"]
-    return dict(reorder_point=round(rop, 1), order_up_to=round(S, 1), position=round(position, 1),
-                quantity=q, supplier_id=int(chosen["id"]), supplier=chosen["name"],
-                lead_days=Lc, unit_price=round(price, 2), cost=round(q * price, 2),
-                urgency="URGENT" if urgent else "ROUTINE", service_level={"V": 0.99, "E": 0.95, "N": 0.90}[med["ven"]],
-                premium=round(q * med["unit_cost"] * (chosen["price_mult"] - 1), 2) if urgent else 0.0)
+    return dict(
+        reorder_point=round(rop, 1),
+        order_up_to=round(S, 1),
+        position=round(position, 1),
+        quantity=q,
+        supplier_id=int(chosen["id"]),
+        supplier=chosen["name"],
+        lead_days=Lc,
+        unit_price=round(price, 2),
+        cost=round(q * price, 2),
+        urgency="URGENT" if urgent else "ROUTINE",
+        service_level={"V": 0.99, "E": 0.95, "N": 0.90}[med["ven"]],
+        premium=round(q * med["unit_cost"] * (chosen["price_mult"] - 1), 2) if urgent else 0.0,
+    )

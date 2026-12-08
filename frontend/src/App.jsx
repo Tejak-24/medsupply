@@ -1,5 +1,16 @@
-import { useState } from 'react'
-import { Activity, ArrowRightLeft, Brain, FlaskConical, LayoutDashboard, ShoppingCart } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import {
+  Activity,
+  ArrowRightLeft,
+  Brain,
+  CheckCircle2,
+  FlaskConical,
+  LayoutDashboard,
+  ShoppingCart,
+  UserRound,
+  X,
+} from 'lucide-react'
+import { useApi } from './api'
 import Overview from './pages/Overview'
 import Risk from './pages/Risk'
 import Redistribution from './pages/Redistribution'
@@ -16,29 +27,124 @@ const PAGES = [
   { id: 'decisions', label: 'Decisions & Audit', icon: Brain, el: Decisions },
 ]
 
+/** Read the current page from the URL hash so pages are linkable and the back button works. */
+const pageFromHash = () => {
+  const id = window.location.hash.replace('#/', '')
+  return PAGES.some((p) => p.id === id) ? id : 'overview'
+}
+
 export default function App() {
-  const [page, setPage] = useState('overview')
+  const [page, setPage] = useState(pageFromHash)
   const [refreshKey, setRefreshKey] = useState(0)
-  const Page = PAGES.find((p) => p.id === page).el
+  const [facility, setFacility] = useState('')
+  const [notice, setNotice] = useState('')
+  const mainRef = useRef(null)
+  const firstRender = useRef(true)
+  const meta = useApi('/api/meta')
+  const current = PAGES.find((p) => p.id === page)
+  const Page = current.el
+
+  useEffect(() => {
+    const onHash = () => setPage(pageFromHash())
+    window.addEventListener('hashchange', onHash)
+    return () => window.removeEventListener('hashchange', onHash)
+  }, [])
+
+  // Announce the new page: update the document title and move focus to the main region.
+  useEffect(() => {
+    document.title = `${current.label} · MedSupply`
+    if (firstRender.current) {
+      firstRender.current = false
+      return
+    }
+    mainRef.current?.focus()
+  }, [current])
+
+  /** Called after any change (approve, reject, reset): refresh every page and keep a visible confirmation. */
+  const onChange = (message) => {
+    setRefreshKey((k) => k + 1)
+    if (typeof message === 'string' && message) setNotice(message)
+  }
+
+  const go = (id) => {
+    window.location.hash = `#/${id}`
+    setPage(id)
+  }
+  const facilities = (meta.data?.facilities || []).filter((f) => f.type !== 'WAREHOUSE')
+
   return (
     <div className="app">
-      <aside className="side">
+      <a className="skip-link" href="#main">
+        Skip to main content
+      </a>
+      <header className="side">
         <div className="brand">
-          <div className="logo">✚</div>
-          <div><div className="name">MedSupply</div><div className="tag">Predict · Plan · Prevent</div></div>
+          <div className="logo" aria-hidden="true">
+            ✚
+          </div>
+          <div>
+            <p className="name">MedSupply</p>
+            <p className="tag">Predict · Plan · Prevent</p>
+          </div>
         </div>
-        <nav>
-          {PAGES.map((p) => (
-            <button key={p.id} className={page === p.id ? 'on' : ''} onClick={() => setPage(p.id)}>
-              <p.icon size={17} /> {p.label}
-            </button>
-          ))}
+        <nav aria-label="Main">
+          <ul>
+            {PAGES.map((p) => (
+              <li key={p.id}>
+                <a
+                  href={`#/${p.id}`}
+                  className={page === p.id ? 'on' : ''}
+                  aria-current={page === p.id ? 'page' : undefined}
+                  onClick={(e) => {
+                    e.preventDefault()
+                    go(p.id)
+                  }}
+                >
+                  <p.icon size={17} aria-hidden="true" /> {p.label}
+                </a>
+              </li>
+            ))}
+          </ul>
         </nav>
-        <div className="side-note">Navgarh district (fictional) · 9 facilities · 12 essential medicines</div>
-      </aside>
-      <main>
-        <Page go={setPage} refreshKey={refreshKey} onChange={() => setRefreshKey((k) => k + 1)} />
-        <footer className="disclaimer">Decision-support prototype on simulated data. Not clinically validated. All impact figures are simulated estimates.</footer>
+        <div className="context">
+          <label htmlFor="context-select">
+            <UserRound size={14} aria-hidden="true" /> Viewing as
+          </label>
+          <select
+            id="context-select"
+            value={facility}
+            onChange={(e) => setFacility(e.target.value)}
+            aria-describedby="context-help"
+          >
+            <option value="">District supply officer (all facilities)</option>
+            {facilities.map((f) => (
+              <option key={f.code} value={f.code}>
+                In-charge, {f.name}
+              </option>
+            ))}
+          </select>
+          <p id="context-help" className="side-note">
+            Risks, orders and recommendations adapt to the role you choose.
+          </p>
+        </div>
+        <p className="side-note">Navgarh district (fictional) · 9 facilities · 12 essential medicines</p>
+      </header>
+      <main id="main" ref={mainRef} tabIndex={-1} aria-label={current.label}>
+        <div className="notice-slot" role="status" aria-live="polite">
+          {notice && (
+            <p className="notice">
+              <CheckCircle2 size={16} aria-hidden="true" /> <span>{notice}</span>
+              <button type="button" className="icon-btn" onClick={() => setNotice('')} aria-label="Dismiss message">
+                <X size={14} aria-hidden="true" />
+              </button>
+            </p>
+          )}
+        </div>
+        <Page go={go} refreshKey={refreshKey} facility={facility} onChange={onChange} />
+        <footer className="disclaimer">
+          Decision-support prototype on simulated data. Not clinically validated. All impact figures are simulated
+          estimates.
+        </footer>
       </main>
     </div>
   )
