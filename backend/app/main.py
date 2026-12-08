@@ -251,3 +251,22 @@ def reset(seed: int = 42):
     with st.lock:
         st.reset(seed)
     return envelope(dict(status="reset", seed=seed))
+
+
+
+import os  # noqa: E402
+from pathlib import Path  # noqa: E402
+from fastapi.responses import FileResponse  # noqa: E402
+from fastapi.staticfiles import StaticFiles  # noqa: E402
+
+_static = Path(os.environ.get("STATIC_DIR", Path(__file__).resolve().parents[2] / "frontend" / "dist"))
+if _static.is_dir():
+    app.mount("/assets", StaticFiles(directory=_static / "assets"), name="assets")
+
+    @app.get("/{path:path}", include_in_schema=False)
+    def spa(path: str):
+        f = _static / path
+        if path and f.is_file():
+            return FileResponse(f)
+        return FileResponse(_static / "index.html")
+        
