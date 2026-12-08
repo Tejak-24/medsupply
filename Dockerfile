@@ -9,7 +9,7 @@ COPY frontend/ ./
 RUN npm run build
 
 # ---- stage 2: run the API as an unprivileged user ----
-FROM python:3.12-slim
+FROM python:3.15-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 \
     STATIC_DIR=/app/frontend/dist ENABLE_RESET=true
 WORKDIR /app
