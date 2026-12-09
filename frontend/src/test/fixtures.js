@@ -71,7 +71,7 @@ export const transferRec = {
   payload: { from_id: 4, to_id: 7, quantity: 274 },
 }
 
-const riskRow = {
+export const riskRow = {
   facility_id: 7,
   facility: 'PHC Moti Nagar',
   medicine_id: 1,
@@ -84,6 +84,58 @@ const riskRow = {
   stock_p10: Array(30).fill(0),
   stock_p50: Array.from({ length: 30 }, (_, i) => Math.max(0, 140 - 35 * i)),
   stock_p90: Array(30).fill(0),
+  mean_daily_demand: 35,
+  confidence: 'high',
+  backtest_wape: 0.31,
+  forecast: Array(30).fill(35),
+  drivers: [{ text: 'Usable stock covers 4.0 days at current demand' }],
+}
+
+export const accuracy = {
+  champion_wape: 0.323,
+  noise_floor_wape: 0.307,
+  gap_to_floor: 0.054,
+  interval_coverage: 0.824,
+  stockout_calibration: {
+    cases: 1920,
+    brier: 0.0976,
+    no_skill_brier: 0.2404,
+    brier_skill_score: 0.594,
+    bins: [
+      { range: '0%-10%', cases: 317, predicted: 0.021, observed: 0.044 },
+      { range: '90%-100%', cases: 695, predicted: 0.99, observed: 0.983 },
+    ],
+  },
+}
+
+const policy = (policy, days, extra = {}) => ({
+  policy,
+  expected_stockout_days: days,
+  expected_unmet_units: days * 10,
+  series_at_risk: 1,
+  facilities_at_risk: 1,
+  projected_waste_units: 328,
+  projected_waste_value: 1590,
+  cost: 0,
+  transfers: 0,
+  emergency_orders: 0,
+  stockout_days_prevented: 38 - days,
+  ...extra,
+})
+
+export const simulation = {
+  scenario: 'ORS outbreak',
+  note: 'Simulated estimates over the 14-day crisis window.',
+  policies: [
+    policy('Do nothing', 38),
+    policy('Redistribute', 5.5, { cost: 4114, transfers: 3, projected_waste_units: 91 }),
+    policy('Emergency procurement', 1.8, { cost: 6960, emergency_orders: 5 }),
+    policy('Combined (recommended)', 1.8, { cost: 6514, transfers: 3, emergency_orders: 1 }),
+  ],
+  top_risks: [
+    { facility: 'PHC Moti Nagar', medicine: 'Amoxicillin 500 mg capsule', days_of_stock: 4, p_stockout_7: 1 },
+  ],
+  transfers: [],
 }
 
 export const routes = {

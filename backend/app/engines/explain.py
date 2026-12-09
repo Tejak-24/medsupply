@@ -7,19 +7,26 @@ what is happening, why, who is affected, what to do, what happens if nothing is 
 
 from __future__ import annotations
 
+from datetime import date
+from typing import Any
+
+import pandas as pd
+
+Names = dict[str, pd.DataFrame]  # {"fac": facilities by id, "med": medicines by id}
 ENGINE_LABEL = "Rule-based explanation generated from computed values (no LLM)"
 
 
-def _pct(p):
+def _pct(p: float) -> str:
     return f"{p * 100:.0f}%"
 
 
-def _risk_row(risk, f, m):
+def _risk_row(risk: pd.DataFrame, f: int, m: int) -> pd.Series | None:
     r = risk[(risk.facility_id == f) & (risk.medicine_id == m)]
     return r.iloc[0] if not r.empty else None
 
 
-def explain_transfer(t, risk, names, as_of):
+def explain_transfer(t: dict, risk: pd.DataFrame, names: Names, as_of: date) -> dict[str, Any]:
+    """Six-question explanation of an optimizer transfer, as a TRANSFER recommendation."""
     fac, med = names["fac"], names["med"]
     m = med.loc[t["medicine_id"]]
     src, dst = fac.loc[t["from_id"]], fac.loc[t["to_id"]]
@@ -67,7 +74,8 @@ def explain_transfer(t, risk, names, as_of):
     )
 
 
-def explain_procurement(p, risk, names, as_of):
+def explain_procurement(p: dict, risk: pd.DataFrame, names: Names, as_of: date) -> dict[str, Any]:
+    """Six-question explanation of an urgent purchase order, as an ORDER recommendation."""
     fac, med = names["fac"], names["med"]
     m = med.loc[p["medicine_id"]]
     f = fac.loc[p["facility_id"]]
@@ -104,7 +112,8 @@ def explain_procurement(p, risk, names, as_of):
     )
 
 
-def explain_expiry(b, names, as_of):
+def explain_expiry(b: Any, names: Names, as_of: date) -> dict[str, Any]:
+    """Six-question explanation for a batch projected to expire unused (`b` is an expiry-table row tuple)."""
     fac, med = names["fac"], names["med"]
     m = med.loc[b.medicine_id]
     f = fac.loc[b.facility_id]

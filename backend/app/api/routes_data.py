@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Any
 
 import pandas as pd
 from fastapi import APIRouter, HTTPException, Path, Query
@@ -17,15 +17,19 @@ from .serialize import envelope, label, lookups
 
 router = APIRouter(prefix="/api", tags=["data"])
 DISCLAIMER = "Decision-support prototype on simulated data. Not clinically validated."
+Payload = dict[str, Any]  # an envelope(): provenance + context + data
+ItemId = Annotated[int, Path(ge=1, le=1000)]
 
 
 @router.get("/health")
-def health() -> dict:
+def health() -> Payload:
+    """Liveness probe for the platform health check."""
     return {"status": "ok"}
 
 
 @router.get("/meta")
-def meta():
+def meta() -> Payload:
+    """Reference data: facilities, medicines, suppliers, planted events and the selected forecaster."""
     st = get_state()
     return envelope(
         dict(
@@ -41,7 +45,7 @@ def meta():
 
 
 @router.get("/briefing")
-def briefing(facility: FacilityCode = None):
+def briefing(facility: FacilityCode = None) -> Payload:
     """The assistant's daily briefing for the chosen role: headline, prioritised actions and a watch list."""
     ctx = resolve_context(facility)
     run = get_state().run
@@ -50,7 +54,8 @@ def briefing(facility: FacilityCode = None):
 
 
 @router.get("/overview")
-def overview(facility: FacilityCode = None):
+def overview(facility: FacilityCode = None) -> Payload:
+    """Dashboard summary: KPIs, the three most urgent risks, the facility map and pending recommendations."""
     ctx = resolve_context(facility)
     st = get_state()
     run = st.run
@@ -86,7 +91,7 @@ def overview(facility: FacilityCode = None):
         facilities=int(fac.shape[0]),
         at_risk_7d=int((risk.p_stockout_7 >= 0.5).sum()),
         at_risk_14d=int((risk.p_stockout_14 >= 0.5).sum()),
-        expiring_30d_batches=int(len(soon)),
+        expiring_30d_batches=len(soon),
         expiring_30d_units=int(soon.quantity.sum()) if len(soon) else 0,
         projected_waste_value=round(float(exp.waste_value.sum()), 2) if not exp.empty else 0.0,
         suggested_transfers=sum(1 for r in pending if r["type"] == "TRANSFER"),
@@ -112,7 +117,8 @@ def overview(facility: FacilityCode = None):
 
 
 @router.get("/risk")
-def risk(horizon: Annotated[int, Query(ge=7, le=30)] = 7, facility: FacilityCode = None):
+def risk(horizon: Annotated[int, Query(ge=7, le=30)] = 7, facility: FacilityCode = None) -> Payload:
+    """Stockout probability for every facility x medicine at the chosen horizon, most at risk first."""
     if horizon not in (7, 14, 30):
         raise HTTPException(422, "horizon must be 7, 14 or 30")
     ctx = resolve_context(facility)
@@ -126,7 +132,8 @@ def risk(horizon: Annotated[int, Query(ge=7, le=30)] = 7, facility: FacilityCode
 
 
 @router.get("/series/{facility_id}/{medicine_id}")
-def series(facility_id: Annotated[int, Path(ge=1, le=1000)], medicine_id: Annotated[int, Path(ge=1, le=1000)]):
+def series(facility_id: ItemId, medicine_id: ItemId) -> Payload:
+    """The last 60 days of dispensing for one series, with its current risk row."""
     st = get_state()
     c = st.ds.consumption
     history = c[(c.facility_id == facility_id) & (c.medicine_id == medicine_id)].tail(60)
@@ -138,7 +145,8 @@ def series(facility_id: Annotated[int, Path(ge=1, le=1000)], medicine_id: Annota
 
 
 @router.get("/expiry")
-def expiry(facility: FacilityCode = None):
+def expiry(facility: FacilityCode = None) -> Payload:
+    """Batches projected to expire unused under FEFO, with value at risk and suggested actions."""
     ctx = resolve_context(facility)
     exp = get_state().run["expiry"]
     if ctx["facility_id"] is not None:
@@ -171,7 +179,8 @@ def _transfer_rows() -> list[dict]:
 
 
 @router.get("/redistribution")
-def redistribution():
+def redistribution() -> Payload:
+    """The optimizer's transfer plan with explanations and binding constraints."""
     fac, med = lookups()
     unmet = [
         dict(facility=fac.loc[f]["name"], medicine=med.loc[res["medicine_id"]]["name"], units=s, reason=res["status"])
@@ -189,7 +198,8 @@ def _procurement_rows(ctx: dict) -> list[dict]:
 
 
 @router.get("/procurement")
-def procurement(facility: FacilityCode = None):
+def procurement(facility: FacilityCode = None) -> Payload:
+    """Recommended purchase orders (reorder point / order-up-to), urgent ones first."""
     ctx = resolve_context(facility)
     rows = _procurement_rows(ctx)
     total = round(sum(r["cost"] for r in rows), 2)
@@ -201,7 +211,8 @@ def procurement(facility: FacilityCode = None):
 def recommendations(
     status: Annotated[str | None, Query(pattern="^(PENDING|APPROVED|REJECTED|EXECUTED)$")] = None,
     facility: FacilityCode = None,
-):
+) -> Payload:
+    """Recommendations visible to the chosen role, optionally filtered by status."""
     ctx = resolve_context(facility)
     recs = scoped_recommendations(ctx)
     if status:
@@ -210,12 +221,14 @@ def recommendations(
 
 
 @router.get("/audit")
-def audit():
+def audit() -> Payload:
+    """Append-only log of decisions and pipeline runs."""
     return envelope(dict(rows=list(reversed(get_state().audit))))
 
 
 @router.get("/forecast-evaluation")
-def evaluation():
+def evaluation() -> Payload:
+    """Rolling-origin backtest of every forecaster, the champion and the accuracy audit."""
     st = get_state()
     ev = st.evaluation
     note = (
@@ -236,12 +249,14 @@ def evaluation():
 
 
 @router.get("/scenarios/presets")
-def presets():
+def presets() -> Payload:
+    """Ready-made what-if scenarios for the simulator."""
     return envelope(dict(rows=simulator.PRESETS))
 
 
 # ------------------------------------------------------------------ CSV exports for spreadsheets
 def _csv_response(text: str, filename: str) -> Response:
+    """A downloadable CSV attachment."""
     return Response(
         content=text,
         media_type="text/csv; charset=utf-8",
@@ -250,7 +265,7 @@ def _csv_response(text: str, filename: str) -> Response:
 
 
 @router.get("/export/procurement.csv", response_class=Response)
-def export_procurement(facility: FacilityCode = None):
+def export_procurement(facility: FacilityCode = None) -> Response:
     """Purchase orders as CSV, ready to share with the procurement office."""
     columns = [
         ("urgency", "Urgency"),
@@ -268,7 +283,7 @@ def export_procurement(facility: FacilityCode = None):
 
 
 @router.get("/export/transfers.csv", response_class=Response)
-def export_transfers():
+def export_transfers() -> Response:
     """The proposed transfer plan as CSV, for dispatch planning."""
     columns = [
         ("from_name", "From"),

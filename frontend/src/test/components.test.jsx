@@ -8,6 +8,12 @@ import { BeforeAfter, Card, DataState, RiskPill, Segmented, Table } from '../com
 import { axeViolations } from './axe'
 import { facilities, mockFetch, transferRec } from './fixtures'
 
+describe('prop types', () => {
+  it('fail the test when a component receives data of the wrong shape', () => {
+    expect(() => render(<RiskPill p="high" />)).toThrow(/Prop type check failed/)
+  })
+})
+
 describe('RiskPill', () => {
   it('never relies on colour alone', () => {
     render(<RiskPill p={0.82} />)

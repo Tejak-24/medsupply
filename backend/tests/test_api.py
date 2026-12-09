@@ -1,10 +1,20 @@
 """API contract, input validation, security and user-context tests."""
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
+from starlette.requests import Request
 
+from app import main, security
+from app.api import auth
+from app.api.exports import safe_cell, to_csv
+from app.config import Settings
 from app.main import app
 from app.security import RateLimiter, safe_static_file
+
+
+def _request_from(host: str) -> Request:
+    return Request({"type": "http", "client": (host, 1), "headers": []})
 
 
 @pytest.fixture(scope="module")
@@ -67,16 +77,23 @@ def test_path_traversal_blocked(tmp_path):
 
 
 def test_rate_limiter_blocks_bursts():
-    from fastapi import HTTPException
-    from starlette.requests import Request
-
     limiter = RateLimiter(per_minute=3)
-    req = Request({"type": "http", "client": ("1.2.3.4", 1), "headers": []})
+    req = _request_from("1.2.3.4")
     for _ in range(3):
         limiter(req)
     with pytest.raises(HTTPException) as e:
         limiter(req)
     assert e.value.status_code == 429
+    limiter(_request_from("5.6.7.8"))  # other clients are unaffected
+
+
+def test_rate_limiter_memory_is_bounded(monkeypatch):
+    monkeypatch.setattr(security, "MAX_TRACKED_CLIENTS", 3)
+    clock = iter([0.0, 1.0, 2.0, 100.0])
+    limiter = RateLimiter(per_minute=5, clock=lambda: next(clock))
+    for host in ["10.0.0.1", "10.0.0.2", "10.0.0.3", "10.0.0.4"]:
+        limiter(_request_from(host))
+    assert list(limiter._hits) == ["10.0.0.4"]  # idle clients were forgotten when the table filled up
 
 
 def test_facility_context_scopes_and_personalises(client):
@@ -105,7 +122,8 @@ def test_briefing_adapts_to_role(client):
     donor = client.get("/api/briefing?facility=CHC-2").json()["data"]
     assert district["role"] == "District supply officer"
     assert "district" in district["headline"]
-    assert district["actions"] and len(district["actions"]) <= 5
+    assert district["actions"]
+    assert len(district["actions"]) <= 5
     assert donor["role"] == "In-charge, CHC Kheda"
     assert any(a["text"].startswith("Pack and dispatch") for a in donor["actions"])
 
@@ -129,8 +147,6 @@ def test_csv_exports(client):
 
 
 def test_csv_formula_injection_neutralised():
-    from app.api.exports import safe_cell, to_csv
-
     assert safe_cell("=HYPERLINK(1)") == "'=HYPERLINK(1)"
     assert safe_cell("@SUM(A1)") == "'@SUM(A1)"
     assert safe_cell("Amoxicillin") == "Amoxicillin"
@@ -160,9 +176,6 @@ def test_decision_records_actor_in_audit(client):
 
 # ---------------------------------------------------------------- token, body size, headers
 def test_token_required_when_configured(monkeypatch, client):
-    from app.api import auth
-    from app.config import Settings
-
     monkeypatch.setattr(auth, "settings", Settings(api_token="s3cret"))
     body = {"transforms": [{"type": "demand", "multiplier": 1.5}]}
     assert client.post("/api/simulate", json=body).status_code == 401
@@ -203,9 +216,6 @@ def test_every_read_endpoint_responds(client):
 
 
 def test_single_page_app_served_safely(monkeypatch, tmp_path, client):
-    from app import main
-    from app.config import Settings
-
     (tmp_path / "index.html").write_text("<!doctype html><title>app</title>")
     (tmp_path / "assets").mkdir()
     (tmp_path / "assets" / "app.js").write_text("console.log(1)")

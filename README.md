@@ -112,8 +112,9 @@ flowchart LR
 | `backend/app/api/` | Routers (`routes_data.py` read-only, `routes_actions.py` state-changing), user context, auth, serialisation, CSV export |
 | `backend/app/schemas.py`, `security.py`, `config.py` | Request validation, HTTP hardening, environment configuration |
 | `backend/app/state.py`, `data/generator.py` | In-memory state and audit trail; deterministic synthetic data |
-| `frontend/src/pages/`, `components/` | Six pages; reusable accessible components (`ui.jsx`), briefing, map, recommendation card |
-| `backend/tests/`, `frontend/src/test/` | 38 backend tests and 19 frontend tests |
+| `frontend/src/pages/`, `components/` | Six pages; reusable accessible components (`ui.jsx`), briefing, map, recommendation card, series detail, forecast accuracy and simulation results |
+| `frontend/src/propShapes.js`, `chartTheme.js` | Prop types shared across components (mirroring the API payloads), and one chart theme for every chart |
+| `backend/tests/`, `frontend/src/test/` | 44 backend tests and 24 frontend tests |
 
 Design rules:
 
@@ -128,7 +129,7 @@ Design rules:
 | **Smart, dynamic assistant** | A daily briefing ranks the next actions. Recommendations update live after every decision. The crisis simulator reruns the whole analysis on demand. |
 | **Logical decision making based on user context** | The `facility` context changes what is shown, how each action is worded, and what the user may approve. Each decision comes from explicit rules: reserves, expiry, cold chain, service levels and lead times. |
 | **Practical, real-world usability** | <ul><li>One-click approve/reject with an audit trail.</li><li>CSV exports for the procurement office and for dispatch.</li><li>Works on phones (responsive layout).</li><li>Offline-capable map.</li><li>Plain-language explanations.</li></ul> |
-| **Clean, maintainable code** | Small modules with one job each, pure engine functions, docstrings and type hints, `ruff` and ESLint with zero warnings, Prettier formatting, and CI on every push. |
+| **Clean, maintainable code** | Small modules with one job each and pure engine functions. Lint enforces docstrings and type hints on every function and complexity of at most 10. `ruff` and ESLint run with zero warnings, plus Prettier formatting, and CI runs on every push. |
 
 | Evaluation focus area | Where to look |
 | --- | --- |
@@ -188,7 +189,7 @@ cd backend  && ruff check app tests && ruff format --check app tests && python -
 cd frontend && npm run lint && npm run format:check && npm test && npm run build
 ```
 
-**Backend: 38 pytest tests, 95% line coverage.** CI fails below 90%.
+**Backend: 44 pytest tests, 95% line and branch coverage.** CI fails below 90%.
 
 - *Engines:*
   - forecast accuracy against the noise floor, interval coverage and probability calibration
@@ -197,28 +198,36 @@ cd frontend && npm run lint && npm run format:check && npm test && npm run build
   - donor reserve and expiry constraints on transfers, and the cold-chain block
   - FEFO consistency and common random numbers
   - the approve → rerun → audit flow, and simulator policy ordering
+  - every policy under closure, stock-loss and combined disruptions (never negative waste or cost)
+  - the no-stock Monte Carlo path
 - *API:*
   - provenance on every response, and every endpoint responding
   - security headers, including a strict CSP and HSTS
   - 7 kinds of invalid scenario input, unknown facility codes, and query and decision validation
-  - token authentication, oversize bodies, rate limiting, path traversal and safe page serving
+  - token authentication, oversize bodies, rate limiting (including its bounded memory), path traversal and safe page serving
   - CSV export and formula-injection neutralisation
   - the role-aware briefing, context scoping, and facility-level authorisation, including the actor recorded in the audit trail
 
-**Frontend: 19 Vitest + Testing Library tests.**
+**Frontend: 24 Vitest + Testing Library tests.**
 
 - helpers and API error handling
-- every shared component's behaviour
+- every shared component's behaviour, plus the series detail, forecast-accuracy and simulation-result panels
+- prop types: any component given data of the wrong shape fails the test run
 - approve/reject requests that carry the user context, and the confirmation banner that stays visible after a decision
 - the app shell: skip link, landmarks, navigation, page titles and the role switch
 - **automated axe-core accessibility checks** on each component and on the full overview
 
 **Static analysis:**
 
-- `ruff` covers pyflakes, pycodestyle, isort, bugbear, pyupgrade, **flake8-bandit security rules**, simplify and comprehensions, plus `ruff format`.
-- ESLint runs the React, hooks and **jsx-a11y strict** rule sets with zero warnings allowed, plus Prettier.
+- `ruff` enforces 18 rule families with zero findings, plus `ruff format`:
+  - correctness and style: pyflakes, pycodestyle, isort, bugbear, pyupgrade, simplify, comprehensions, naming, returns, pylint, pytest style
+  - **flake8-bandit security rules**
+  - **docstrings on every public module, class and function** (Google convention)
+  - **type annotations on every function**
+  - **cyclomatic complexity of at most 10 per function**. The optimizer, data generator, simulator and Monte Carlo were split into small, typed helpers, and regression checks confirmed identical numeric results.
+- ESLint runs the React, hooks and **jsx-a11y strict** rule sets with zero warnings allowed, plus Prettier. **Every component declares its props** (`react/prop-types`). Shared shapes live in `propShapes.js`, and the checks are stripped from production builds.
 
-**CI:** `.github/workflows/ci.yml` runs lint, format, tests with coverage, `npm audit`, and the production build on every push. Dependabot keeps dependencies current.
+**CI:** `.github/workflows/ci.yml` runs lint, format, tests with coverage, `npm audit`, and the production build on every push.
 
 ## Security
 

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import threading
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request
@@ -25,9 +26,12 @@ log = logging.getLogger("medsupply")
 
 
 @asynccontextmanager
-async def lifespan(_: FastAPI):
-    # Build the dataset and the first pipeline run in the background, so the server answers health checks at once
-    # and the first visitor does not pay for the build. get_state() is locked, so it is built exactly once.
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    """Warm up in the background so the server answers health checks at once.
+
+    The first visitor does not pay for building the dataset and the first pipeline run; get_state() is locked, so it
+    is built exactly once even if a request arrives mid-build.
+    """
     threading.Thread(target=get_state, daemon=True).start()
     yield
 

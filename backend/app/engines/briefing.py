@@ -47,8 +47,8 @@ def build_briefing(risk: pd.DataFrame, recommendations: list[dict], procurement:
         headline=headline,
         actions=actions,
         stats=dict(
-            critical=int(len(critical)),
-            watch=int(len(watch)),
+            critical=len(critical),
+            watch=len(watch),
             pending_decisions=len(pending),
             urgent_orders=sum(1 for p in orders if p["urgency"] == "URGENT"),
             routine_orders=sum(1 for p in orders if p["urgency"] != "URGENT"),

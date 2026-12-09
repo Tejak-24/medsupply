@@ -10,8 +10,13 @@ Days flagged as stocked out are censored: they are excluded from every demand es
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from datetime import date
+from itertools import pairwise
+
 import numpy as np
 import pandas as pd
+from scipy.stats import nbinom
 
 METHODS = ("seasonal_naive", "ma28", "ewma")
 
@@ -36,8 +41,8 @@ def _level(s: pd.Series, method: str) -> float:
     return float(clean.iloc[-7:].mean())
 
 
-def predict(s: pd.Series, method: str, horizon_dates) -> np.ndarray:
-    """s: daily demand indexed by date (NaN = censored). Returns mean demand per future date."""
+def predict(s: pd.Series, method: str, horizon_dates: Sequence[date]) -> np.ndarray:
+    """Mean demand per future date from a daily demand series indexed by date (NaN = censored day)."""
     if method == "seasonal_naive":
         clean = s.ffill().fillna(0)
         last_week = clean.iloc[-7:]
@@ -48,8 +53,8 @@ def predict(s: pd.Series, method: str, horizon_dates) -> np.ndarray:
     return np.array([lvl * prof[d.weekday()] for d in horizon_dates], dtype=float)
 
 
-def series_matrix(consumption: pd.DataFrame) -> dict:
-    """{(facility_id, medicine_id): Series of demand with NaN on censored days}"""
+def series_matrix(consumption: pd.DataFrame) -> dict[tuple[int, int], pd.Series]:
+    """Demand series per (facility_id, medicine_id), with NaN on censored (stocked-out) days."""
     out = {}
     c = consumption.copy()
     c["demand"] = c["qty"].where(c["stocked_out"] == 0)
@@ -140,7 +145,9 @@ def anomaly(s: pd.Series) -> dict:
 def accuracy_audit(
     consumption: pd.DataFrame, champion: str, origins: int = 4, horizon: int = 7, seed: int = 11
 ) -> dict:
-    """Three checks that the numbers can be trusted (all on held-out weeks, train data only before each cut-off):
+    """Three checks that the numbers can be trusted.
+
+    All are measured on held-out weeks, using only data from before each cut-off:
 
     1. Noise floor: the generator's hidden true demand rate, used as a forecast, gives the lowest error any
        method could reach on this data. The champion's WAPE is reported against it.
@@ -149,8 +156,6 @@ def accuracy_audit(
        are set; the engine's P(7-day demand > stock) is compared with what actually happened in the held-out
        week. Reported as reliability bins and Brier score vs a no-skill baseline.
     """
-    from scipy.stats import nbinom
-
     rng = np.random.default_rng(seed)
     c = consumption.copy()
     c["demand"] = c["qty"].where(c["stocked_out"] == 0)
@@ -158,8 +163,8 @@ def accuracy_audit(
     err_champ = err_oracle = actual = 0.0
     inside = total = 0
     probs, outcomes = [], []
-    for _, g in c.groupby(["facility_id", "medicine_id"]):
-        g = g.set_index("date")
+    for _, group in c.groupby(["facility_id", "medicine_id"]):
+        g = group.set_index("date")
         s = g["demand"].astype(float)
         for o in range(origins, 0, -1):
             cut = len(s) - o * horizon
@@ -190,7 +195,7 @@ def accuracy_audit(
     base = float(np.mean((outcomes.mean() - outcomes) ** 2))
     bins = []
     edges = [0, 0.1, 0.3, 0.5, 0.7, 0.9, 1.0001]
-    for a, b in zip(edges[:-1], edges[1:], strict=True):
+    for a, b in pairwise(edges):
         sel = (probs >= a) & (probs < b)
         if sel.sum():
             bins.append(

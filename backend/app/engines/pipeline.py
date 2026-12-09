@@ -9,12 +9,14 @@ from __future__ import annotations
 
 import itertools
 import math
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
 import numpy as np
 import pandas as pd
 
+from ..data.generator import Dataset
 from . import expiry as expiry_engine
 from . import forecast as fc
 from . import montecarlo as mc
@@ -37,7 +39,7 @@ def _seed(f: int, m: int) -> int:
 
 
 # ---------------------------------------------------------------- scenarios
-def apply_scenario(ds, transforms: list) -> tuple:
+def apply_scenario(ds: Dataset, transforms: list[dict]) -> tuple[Dataset, dict[Key, float], dict[int, int]]:
     """Return (dataset copy, demand multipliers {(f, m): x}, closures {closed_id: receiving_id})."""
     ds = ds.copy()
     mult: dict[Key, float] = {}
@@ -96,13 +98,21 @@ class RunContext:
         return self.batches_by_key.get(key, _EMPTY_BATCHES)
 
     def usable(self, key: Key) -> int:
+        """Units of usable stock of one facility x medicine."""
         return int(self.batches(key).quantity.sum())
 
     def demand_sd(self, key: Key) -> float:
+        """Standard deviation of daily demand under the fitted negative binomial."""
         mu = self.daily_mean[key]
         return math.sqrt(mu + mu * mu / self.info[key]["k"]) if mu > 0 else 0.0
 
-    def mc_input(self, key: Key, extra_batches=(), remove: dict | None = None, extra_arrivals=()) -> mc.SeriesInput:
+    def mc_input(
+        self,
+        key: Key,
+        extra_batches: Iterable[tuple[float, float]] = (),
+        remove: dict[int, int] | None = None,
+        extra_arrivals: Iterable[tuple[float, float, float, float]] = (),
+    ) -> mc.SeriesInput:
         """Build the Monte Carlo input for one series, optionally with planned transfers applied."""
         remove = remove or {}
         batches = [
@@ -118,7 +128,8 @@ class RunContext:
 _EMPTY_BATCHES = pd.DataFrame(columns=["id", "batch_no", "quantity", "expiry_day"])
 
 
-def _build_context(sds, closures: dict[int, int]) -> RunContext:
+def _build_context(sds: Dataset, closures: dict[int, int]) -> RunContext:
+    """Index the scenario dataset for the steps below (usable batches by series, lookups by id)."""
     as_of = sds.as_of
     usable_b = sds.batches[sds.batches.quantity > 0].copy()
     usable_b["expiry_day"] = usable_b.expiry_date.map(lambda d: (d - as_of).days)
@@ -136,25 +147,34 @@ def _build_context(sds, closures: dict[int, int]) -> RunContext:
 
 
 # ---------------------------------------------------------------- steps
-def _forecast(ctx: RunContext, champion: str, mult: dict[Key, float]) -> None:
-    """Forecast every series, apply spike detection, closures and scenario multipliers."""
-    horizon_dates = [ctx.as_of + timedelta(days=i) for i in range(H)]
-    for (f, m), s in fc.series_matrix(ctx.ds.consumption).items():
-        mu = fc.predict(s, champion, horizon_dates)
-        an = fc.anomaly(s)
-        shifted = False
-        if an["flag"] and an["ratio"] > SPIKE_RATIO:
-            recent = float(s.dropna().iloc[-7:].mean())
-            if recent > mu.mean():
-                mu = mu * (recent / max(mu.mean(), 1e-9))
-                shifted = True
-        k = fc.dispersion(s, float(mu.mean()))
-        ctx.info[(f, m)] = dict(mu=mu, k=k, anomaly=an, shifted=shifted, censored=int(s.isna().sum()), history=len(s))
-    for closed, recv in ctx.closures.items():  # patients of a closed facility go to the nearest open one
+def _series_forecast(s: pd.Series, champion: str, horizon_dates: list) -> dict:
+    """Champion forecast for one series, shifted up to the last week's level when a demand spike is detected."""
+    mu = fc.predict(s, champion, horizon_dates)
+    an = fc.anomaly(s)
+    shifted = False
+    recent = float(s.dropna().iloc[-7:].mean())
+    if an["flag"] and an["ratio"] > SPIKE_RATIO and recent > mu.mean():
+        mu = mu * (recent / max(mu.mean(), 1e-9))
+        shifted = True
+    k = fc.dispersion(s, float(mu.mean()))
+    return dict(mu=mu, k=k, anomaly=an, shifted=shifted, censored=int(s.isna().sum()), history=len(s))
+
+
+def _apply_closures(ctx: RunContext) -> None:
+    """Patients of a closed facility go to its nearest open neighbour."""
+    for closed, recv in ctx.closures.items():
         for m in ctx.med.index:
             if (closed, m) in ctx.info and (recv, m) in ctx.info:
                 ctx.info[(recv, m)]["mu"] = ctx.info[(recv, m)]["mu"] + ctx.info[(closed, m)]["mu"]
                 ctx.info[(closed, m)]["mu"] = ctx.info[(closed, m)]["mu"] * 0
+
+
+def _forecast(ctx: RunContext, champion: str, mult: dict[Key, float]) -> None:
+    """Forecast every series, apply spike detection, closures and scenario multipliers."""
+    horizon_dates = [ctx.as_of + timedelta(days=i) for i in range(H)]
+    for key, s in fc.series_matrix(ctx.ds.consumption).items():
+        ctx.info[key] = _series_forecast(s, champion, horizon_dates)
+    _apply_closures(ctx)
     for key, x in ctx.info.items():
         if key in mult:
             x["mu"] = x["mu"] * mult[key]
@@ -428,7 +448,7 @@ def _recommendations(
 
 # ---------------------------------------------------------------- core run
 def run(
-    ds,
+    ds: Dataset,
     champion: str,
     backtest_per_series: dict,
     transforms: list | None = None,
@@ -470,7 +490,9 @@ def run(
 
 
 # ---------------------------------------------------------------- explanations of risk
-def _drivers(x: dict, mu: float, dos: float | None, arr: list[dict], waste_units: int, receives_closure: bool):
+def _drivers(
+    x: dict, mu: float, dos: float | None, arr: list[dict], waste_units: int, receives_closure: bool
+) -> list[dict]:
     """Ranked, numeric reasons behind a stockout risk."""
     d = []
     an = x["anomaly"]

@@ -21,7 +21,7 @@ rather than a public issue. Include steps to reproduce and the affected endpoint
 | Exports | CSV cells that a spreadsheet would execute as formulas are neutralised (CWE-1236) | `backend/app/api/exports.py` |
 | Errors | Generic error message to clients; details logged server-side only | `backend/app/main.py` |
 | Container | Runs as an unprivileged user; no secrets baked in | `Dockerfile` |
-| Supply chain | Version-bounded dependencies, `npm audit` in CI (0 known vulnerabilities), Dependabot updates, `ruff` flake8-bandit security rules | `.github/` |
+| Supply chain | Version-bounded dependencies, `npm audit` in CI (0 known vulnerabilities), `ruff` flake8-bandit security rules | `.github/workflows/ci.yml`, `backend/pyproject.toml` |
 
 ## Configuration for a real deployment
 

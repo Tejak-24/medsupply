@@ -18,7 +18,7 @@ class AppState:
     All mutations happen under `lock`; every change re-runs the pipeline so all pages stay consistent.
     """
 
-    def __init__(self, seed: int = 42):
+    def __init__(self, seed: int = 42) -> None:
         self.lock = threading.Lock()
         self.reset(seed)
 
@@ -145,15 +145,17 @@ class AppState:
         )
 
 
-STATE: AppState | None = None
-_STATE_LOCK = threading.Lock()
+class _SharedState:
+    """Holds the single AppState of this process; built lazily, exactly once."""
+
+    instance: AppState | None = None
+    lock = threading.Lock()
 
 
 def get_state() -> AppState:
     """Return the shared state, building it exactly once even under concurrent first requests."""
-    global STATE
-    if STATE is None:
-        with _STATE_LOCK:
-            if STATE is None:
-                STATE = AppState()
-    return STATE
+    if _SharedState.instance is None:
+        with _SharedState.lock:
+            if _SharedState.instance is None:
+                _SharedState.instance = AppState()
+    return _SharedState.instance

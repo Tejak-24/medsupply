@@ -22,7 +22,8 @@ export default [
       ...react.configs['jsx-runtime'].rules,
       ...reactHooks.configs.recommended.rules,
       ...jsxA11y.configs.strict.rules,
-      'react/prop-types': 'off',
+      // Every component declares the props it accepts (checked in development, stripped from production builds).
+      'react/prop-types': 'error',
       // Scrollable regions must be reachable by keyboard (WCAG 2.1.1), so allow tabIndex on role="region".
       'jsx-a11y/no-noninteractive-tabindex': ['error', { roles: ['tabpanel', 'region'], tags: [] }],
     },

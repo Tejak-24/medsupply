@@ -1,6 +1,6 @@
 [project]
 name = "medsupply-backend"
-version = "1.1.0"
+version = "1.2.0"
 description = "MedSupply: medicine stockout prediction, expiry-aware redistribution and procurement planning"
 requires-python = ">=3.10"
 
@@ -9,13 +9,38 @@ line-length = 120
 target-version = "py310"
 
 [tool.ruff.lint]
-# pycodestyle, pyflakes, isort, bugbear, pyupgrade, flake8-bandit (security), simplify, comprehensions
-select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "C4"]
-ignore = ["C408"]  # dict(key=value) is used deliberately for readable payloads
+# pycodestyle, pyflakes, isort, bugbear, pyupgrade, bandit (security), simplify, comprehensions, mccabe complexity,
+# docstrings, type annotations, naming, returns, pie, pytest style, pylint, ruff-specific
+select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "C4", "C90", "D", "ANN", "N", "RET", "PIE", "PT", "PL", "RUF"]
+ignore = [
+    "C408",     # dict(key=value) is used deliberately for readable payloads
+    "D105",     # magic methods are self-describing
+    "D107",     # __init__ is documented on the class
+    "ANN401",   # Any is allowed where FastAPI/pandas genuinely return Any
+    "PLR0911",  # type/role dispatch functions return once per case
+    "PLR0913",  # engine functions take explicit, typed arguments instead of option bags
+    "PLR0917",  # (same reason as PLR0913)
+    "PLR2004",  # domain thresholds are named where they are reused; one-off literals stay inline
+]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
 
 [tool.ruff.lint.per-file-ignores]
-"tests/*" = ["S101", "S105", "S106"]  # pytest asserts; dummy tokens in tests are not secrets
+# pytest asserts; dummy tokens are not secrets; test names document themselves
+"tests/*" = ["S101", "S105", "S106", "D", "ANN", "PLR2004"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+
+[tool.coverage.run]
+source = ["app"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true

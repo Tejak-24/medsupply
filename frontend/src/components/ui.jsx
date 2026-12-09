@@ -1,6 +1,8 @@
+import PropTypes from 'prop-types'
 import { useId } from 'react'
 import { AlertTriangle, Inbox, Loader2, RefreshCw } from 'lucide-react'
 import { pct, riskLevel, riskWord } from '../api'
+import { metaShape } from '../propShapes'
 
 /** Text only screen-reader users hear. */
 export function SrOnly({ children, as: Tag = 'span', ...rest }) {
@@ -168,4 +170,53 @@ export function Table({ caption, captionHidden = true, columns, children, classN
       {table}
     </div>
   )
+}
+
+const tone = PropTypes.oneOf(['info', 'critical', 'warning', 'ok', 'muted'])
+
+SrOnly.propTypes = { children: PropTypes.node, as: PropTypes.elementType }
+Card.propTypes = {
+  title: PropTypes.node.isRequired,
+  icon: PropTypes.elementType,
+  action: PropTypes.node,
+  children: PropTypes.node,
+  className: PropTypes.string,
+}
+DataState.propTypes = {
+  loading: PropTypes.bool,
+  error: PropTypes.string,
+  empty: PropTypes.bool,
+  reload: PropTypes.func,
+  children: PropTypes.node,
+  emptyText: PropTypes.string,
+}
+Kpi.propTypes = {
+  icon: PropTypes.elementType.isRequired,
+  label: PropTypes.string.isRequired,
+  value: PropTypes.node,
+  sub: PropTypes.node,
+  tone,
+}
+Badge.propTypes = { children: PropTypes.node, tone }
+RiskPill.propTypes = { p: PropTypes.number }
+BeforeAfter.propTypes = { label: PropTypes.string.isRequired, before: PropTypes.number, after: PropTypes.number }
+Provenance.propTypes = { meta: metaShape }
+Segmented.propTypes = {
+  label: PropTypes.string.isRequired,
+  options: PropTypes.arrayOf(
+    PropTypes.shape({
+      value: PropTypes.oneOfType([PropTypes.string, PropTypes.number]).isRequired,
+      label: PropTypes.string.isRequired,
+    }),
+  ).isRequired,
+  value: PropTypes.oneOfType([PropTypes.string, PropTypes.number]),
+  onChange: PropTypes.func.isRequired,
+}
+Table.propTypes = {
+  caption: PropTypes.string.isRequired,
+  captionHidden: PropTypes.bool,
+  columns: PropTypes.arrayOf(PropTypes.string).isRequired,
+  children: PropTypes.node,
+  className: PropTypes.string,
+  wrap: PropTypes.bool,
 }

@@ -1,3 +1,4 @@
+import PropTypes from 'prop-types'
 import { AlertTriangle, ArrowRightLeft, Clock, MapPin, Pill, Sparkles, TrendingDown } from 'lucide-react'
 import {
   CartesianGrid,
@@ -11,13 +12,14 @@ import {
   YAxis,
 } from 'recharts'
 import { inr, num, pct, useApi, withContext } from '../api'
+import { axisTick, GRID_STROKE, TOOLTIP_STYLE, WIDE_MARGIN } from '../chartTheme'
 import Briefing from '../components/Briefing'
 import FacilityMap from '../components/FacilityMap'
 import { Card, DataState, Kpi, Provenance, RiskPill, Table } from '../components/ui'
+import { mapFacilityShape, pagePropTypes, recommendationShape, routeShape } from '../propShapes'
 
 const LINE_COLORS = ['#ff5470', '#38bdf8', '#c4b5fd']
 const DASHES = [undefined, '6 3', '2 3'] // lines differ by pattern as well as colour
-const TOOLTIP = { background: '#0f1b38', border: '1px solid #22325c' }
 
 export default function Overview({ go, refreshKey, facility }) {
   const { loading, error, data, meta, reload } = useApi(withContext('/api/overview', facility), [refreshKey])
@@ -84,11 +86,11 @@ function OverviewBody({ data, go }) {
                 aria-label={`Line chart of projected stock over 14 days for ${series.join('; ')}. The same values are in the table below.`}
               >
                 <ResponsiveContainer width="100%" height={260}>
-                  <LineChart data={chart} margin={{ top: 10, right: 10, left: -10, bottom: 0 }}>
-                    <CartesianGrid stroke="#1e2b4d" vertical={false} />
-                    <XAxis dataKey="day" tick={{ fill: '#a9bbdb', fontSize: 12 }} interval={2} />
-                    <YAxis tick={{ fill: '#a9bbdb', fontSize: 12 }} />
-                    <Tooltip contentStyle={TOOLTIP} />
+                  <LineChart data={chart} margin={WIDE_MARGIN}>
+                    <CartesianGrid stroke={GRID_STROKE} vertical={false} />
+                    <XAxis dataKey="day" tick={axisTick(12)} interval={2} />
+                    <YAxis tick={axisTick(12)} />
+                    <Tooltip contentStyle={TOOLTIP_STYLE} />
                     <Legend wrapperStyle={{ fontSize: 12 }} />
                     <ReferenceLine y={0} stroke="#ff5470" strokeDasharray="4 4" />
                     {data.top_risks.map((r, i) => (
@@ -209,4 +211,28 @@ function OverviewBody({ data, go }) {
       </Card>
     </>
   )
+}
+
+Overview.propTypes = pagePropTypes
+
+OverviewBody.propTypes = {
+  data: PropTypes.shape({
+    kpis: PropTypes.objectOf(PropTypes.number).isRequired,
+    top_risks: PropTypes.arrayOf(
+      PropTypes.shape({
+        facility_id: PropTypes.number.isRequired,
+        medicine_id: PropTypes.number.isRequired,
+        facility: PropTypes.string.isRequired,
+        medicine: PropTypes.string.isRequired,
+        p_stockout_7: PropTypes.number,
+        p_stockout_14: PropTypes.number,
+        days_of_stock: PropTypes.number,
+        stock_p50: PropTypes.arrayOf(PropTypes.number),
+      }),
+    ).isRequired,
+    facilities: PropTypes.arrayOf(mapFacilityShape).isRequired,
+    routes_proposed: PropTypes.arrayOf(routeShape).isRequired,
+    recommendations: PropTypes.arrayOf(recommendationShape).isRequired,
+  }).isRequired,
+  go: PropTypes.func.isRequired,
 }

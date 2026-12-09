@@ -5,7 +5,7 @@ All are rate limited and, when API_TOKEN is configured, require a bearer token.
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
 
@@ -23,7 +23,7 @@ router = APIRouter(prefix="/api", tags=["actions"], dependencies=[Depends(rate_l
 
 
 @router.post("/recommendations/{rec_id}/decision")
-def decide(rec_id: Annotated[str, Path(pattern=REC_ID_PATTERN)], body: DecisionRequest):
+def decide(rec_id: Annotated[str, Path(pattern=REC_ID_PATTERN)], body: DecisionRequest) -> dict[str, Any]:
     """Approve or reject a recommendation. A facility in-charge may only decide on their own facility's items."""
     ctx = resolve_context(body.facility)
     st = get_state()
@@ -41,7 +41,7 @@ def decide(rec_id: Annotated[str, Path(pattern=REC_ID_PATTERN)], body: DecisionR
 
 
 @router.post("/simulate")
-def simulate(body: ScenarioRequest):
+def simulate(body: ScenarioRequest) -> dict[str, Any]:
     """Run a what-if scenario through the full pipeline and compare four response policies."""
     st = get_state()
     fac, med = lookups()
@@ -68,7 +68,7 @@ def simulate(body: ScenarioRequest):
 
 
 @router.post("/reset")
-def reset(seed: Annotated[int, Query(ge=1, le=10_000)] = 42):
+def reset(seed: Annotated[int, Query(ge=1, le=10_000)] = 42) -> dict[str, Any]:
     """Regenerate the demo data and clear all decisions (can be disabled with ENABLE_RESET=false)."""
     if not settings.enable_reset:
         raise HTTPException(403, "Reset is disabled on this deployment")

@@ -6,12 +6,22 @@ forecast mean daily demand. Units still in a batch on its expiry date are projec
 
 from __future__ import annotations
 
+from datetime import date
+
 import pandas as pd
 
 
-def project(batches: pd.DataFrame, daily_mean: dict, as_of) -> pd.DataFrame:
-    """batches: rows for usable stock. daily_mean: {(f, m): mean daily demand}.
-    Returns one row per batch with days_to_expiry, projected_use, projected_waste."""
+def project(batches: pd.DataFrame, daily_mean: dict[tuple[int, int], float], as_of: date) -> pd.DataFrame:
+    """Project how much of each batch will be used before it expires.
+
+    Args:
+        batches: usable stock, one row per batch.
+        daily_mean: forecast mean daily demand per (facility_id, medicine_id).
+        as_of: the simulation's "today".
+
+    Returns:
+        One row per batch with days_to_expiry, projected_use, projected_waste and waste_value.
+    """
     out = []
     for (f, m), g in batches.groupby(["facility_id", "medicine_id"]):
         mu = max(daily_mean.get((f, m), 0.0), 0.0)
@@ -48,8 +58,8 @@ def project(batches: pd.DataFrame, daily_mean: dict, as_of) -> pd.DataFrame:
                     quantity=int(b.quantity),
                     expiry_date=b.expiry_date,
                     days_to_expiry=dte,
-                    projected_use=int(round(use)),
-                    projected_waste=int(round(waste)),
+                    projected_use=round(use),
+                    projected_waste=round(waste),
                     unit_cost=b.unit_cost,
                 )
             )

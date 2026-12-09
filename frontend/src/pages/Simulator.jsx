@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import { FlaskConical, Play, Zap } from 'lucide-react'
-import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { api, inr, num, useApi } from '../api'
-import { Card, DataState, RiskPill, Table } from '../components/ui'
+import { api, useApi } from '../api'
+import SimulationResults from '../components/SimulationResults'
+import { Card, DataState } from '../components/ui'
 
 const EMPTY = {
   demandMult: 1,
@@ -13,8 +13,6 @@ const EMPTY = {
   lossFacility: '',
   closure: '',
 }
-const TOOLTIP = { background: '#0f1b38', border: '1px solid #22325c' }
-const TICK = { fill: '#a9bbdb', fontSize: 12 }
 
 /** Turn the form controls into the scenario transforms the API expects. */
 function buildTransforms(c) {
@@ -62,12 +60,6 @@ export default function Simulator() {
 
   const facs = meta.data?.facilities?.filter((f) => f.type !== 'WAREHOUSE') || []
   const cats = [...new Set(meta.data?.medicines?.map((m) => m.category) || [])]
-  const pol = res.data?.policies || []
-  const chart = pol.map((p) => ({
-    name: p.policy.replace(' (recommended)', ''),
-    'Stockout-days': p.expected_stockout_days,
-    'At-risk items': p.series_at_risk,
-  }))
   const facilityOptions = facs.map((f) => (
     <option key={f.code} value={f.code}>
       {f.code} · {f.name}
@@ -217,105 +209,7 @@ export default function Simulator() {
             empty={!res.data}
             emptyText="Pick a preset or build a scenario."
           >
-            {res.data && (
-              <>
-                <Card title={`Policy comparison · ${res.data.scenario}`}>
-                  <ul className="policies" aria-live="polite">
-                    {pol.map((p) => (
-                      <li
-                        key={p.policy}
-                        className={`policy ${p.policy.includes('recommended') ? 'best' : ''} ${p.policy === 'Do nothing' ? 'bad' : ''}`}
-                      >
-                        <h3>{p.policy}</h3>
-                        <p className="big">
-                          {num(p.expected_stockout_days, 1)}
-                          <span> stockout-days</span>
-                        </p>
-                        <ul>
-                          <li>
-                            Unmet demand <strong>{num(p.expected_unmet_units)}</strong> units
-                          </li>
-                          <li>
-                            Items at risk <strong>{p.series_at_risk}</strong> at <strong>{p.facilities_at_risk}</strong>{' '}
-                            facilities
-                          </li>
-                          <li>
-                            Projected waste <strong>{num(p.projected_waste_units)}</strong> units ·{' '}
-                            {inr(p.projected_waste_value)}
-                          </li>
-                          <li>
-                            Cost <strong>{inr(p.cost)}</strong> ({p.transfers} transfers, {p.emergency_orders} emergency
-                            orders)
-                          </li>
-                          {p.policy !== 'Do nothing' && (
-                            <li className="good">
-                              Prevents <strong>{num(p.stockout_days_prevented, 1)}</strong> stockout-days
-                            </li>
-                          )}
-                        </ul>
-                      </li>
-                    ))}
-                  </ul>
-                  <div
-                    role="img"
-                    aria-label={`Bar chart of stockout-days per policy: ${pol.map((p) => `${p.policy} ${num(p.expected_stockout_days, 1)}`).join('; ')}.`}
-                  >
-                    <ResponsiveContainer width="100%" height={220}>
-                      <BarChart data={chart} margin={{ top: 10, right: 10, left: -10, bottom: 0 }}>
-                        <CartesianGrid stroke="#1e2b4d" vertical={false} />
-                        <XAxis dataKey="name" tick={TICK} />
-                        <YAxis tick={TICK} />
-                        <Tooltip contentStyle={TOOLTIP} />
-                        <Legend wrapperStyle={{ fontSize: 12 }} />
-                        <Bar dataKey="Stockout-days" fill="#ff5470" radius={[4, 4, 0, 0]} isAnimationActive={false} />
-                        <Bar dataKey="At-risk items" fill="#38bdf8" radius={[4, 4, 0, 0]} isAnimationActive={false} />
-                      </BarChart>
-                    </ResponsiveContainer>
-                  </div>
-                  <p className="muted small">{res.data.note}</p>
-                </Card>
-                <div className="grid-2">
-                  <Card title="Most affected items under this scenario">
-                    <Table
-                      caption="Most affected items"
-                      columns={['Facility', 'Medicine', 'Days', 'P(≤7d)', 'P(≤14d)']}
-                    >
-                      {res.data.top_risks.map((r) => (
-                        <tr key={`${r.facility}-${r.medicine}`}>
-                          <td>{r.facility}</td>
-                          <td>{r.medicine.split(' ').slice(0, 2).join(' ')}</td>
-                          <td>{num(r.days_of_stock, 1)}</td>
-                          <td>
-                            <RiskPill p={r.p_stockout_7} />
-                          </td>
-                          <td>
-                            <RiskPill p={r.p_stockout_14} />
-                          </td>
-                        </tr>
-                      ))}
-                    </Table>
-                  </Card>
-                  <Card title="Transfers the optimizer would make">
-                    <DataState
-                      empty={!res.data.transfers.length}
-                      emptyText="No safe transfer exists: every donor would break its reserve."
-                    >
-                      <Table caption="Transfers under this scenario" columns={['From → To', 'Medicine', 'Qty']}>
-                        {res.data.transfers.map((t) => (
-                          <tr key={`${t.from_name}-${t.to_name}-${t.medicine}`}>
-                            <td>
-                              {t.from_name} → {t.to_name}
-                            </td>
-                            <td>{t.medicine.split(' ').slice(0, 2).join(' ')}</td>
-                            <td>{num(t.quantity)}</td>
-                          </tr>
-                        ))}
-                      </Table>
-                    </DataState>
-                  </Card>
-                </div>
-              </>
-            )}
+            {res.data && <SimulationResults result={res.data} />}
           </DataState>
         </section>
       </div>

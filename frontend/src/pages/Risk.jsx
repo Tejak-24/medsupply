@@ -1,11 +1,10 @@
 import { useState } from 'react'
 import { Activity, Clock, FlaskConical } from 'lucide-react'
-import { Area, Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { inr, num, pct, useApi, withContext } from '../api'
+import ForecastAccuracy from '../components/ForecastAccuracy'
+import SeriesDetail from '../components/SeriesDetail'
 import { Badge, Card, DataState, Provenance, RiskPill, Segmented, Table } from '../components/ui'
-
-const TOOLTIP = { background: '#0f1b38', border: '1px solid #22325c' }
-const TICK = { fill: '#a9bbdb', fontSize: 11 }
+import { pagePropTypes } from '../propShapes'
 
 export default function Risk({ refreshKey, facility }) {
   const [horizon, setHorizon] = useState(7)
@@ -120,7 +119,7 @@ export default function Risk({ refreshKey, facility }) {
             </div>
           </DataState>
         </Card>
-        <Detail row={selected} />
+        <SeriesDetail row={selected} />
       </div>
       <div className="grid-2-1">
         <Card
@@ -192,7 +191,7 @@ export default function Risk({ refreshKey, facility }) {
                     </tr>
                   ))}
                 </Table>
-                {ev.data.accuracy && <Accuracy a={ev.data.accuracy} />}
+                {ev.data.accuracy && <ForecastAccuracy accuracy={ev.data.accuracy} />}
                 <p className="muted small">
                   Rolling origin: {ev.data.origins} weekly cut-offs × {ev.data.horizon_days}-day horizon over{' '}
                   {ev.data.series} series. {ev.data.note}
@@ -206,185 +205,4 @@ export default function Risk({ refreshKey, facility }) {
   )
 }
 
-function Accuracy({ a }) {
-  const cal = a.stockout_calibration
-  return (
-    <div className="acc">
-      <dl className="acc-stats">
-        <div>
-          <dt>Gap to noise floor</dt>
-          <dd>
-            <strong>{pct(a.gap_to_floor)}</strong>
-            <small>
-              WAPE {pct(a.champion_wape)} vs best possible {pct(a.noise_floor_wape)}
-            </small>
-          </dd>
-        </div>
-        <div>
-          <dt>80% interval coverage</dt>
-          <dd>
-            <strong>{pct(a.interval_coverage)}</strong>
-            <small>nominal 80%</small>
-          </dd>
-        </div>
-        <div>
-          <dt>Stockout probability skill</dt>
-          <dd>
-            <strong>{pct(cal.brier_skill_score)}</strong>
-            <small>
-              Brier {cal.brier} vs {cal.no_skill_brier} no-skill
-            </small>
-          </dd>
-        </div>
-      </dl>
-      <h3 className="h5">Are stockout probabilities calibrated? ({cal.cases} held-out cases)</h3>
-      <div
-        role="img"
-        aria-label="Bar chart comparing predicted and observed stockout rates per probability bin; values are in the table below."
-      >
-        <ResponsiveContainer width="100%" height={150}>
-          <ComposedChart
-            data={cal.bins.map((b) => ({
-              r: b.range,
-              Predicted: Math.round(b.predicted * 100),
-              Observed: Math.round(b.observed * 100),
-            }))}
-            margin={{ top: 5, right: 5, left: -25, bottom: 0 }}
-          >
-            <CartesianGrid stroke="#1e2b4d" vertical={false} />
-            <XAxis dataKey="r" tick={TICK} />
-            <YAxis tick={TICK} unit="%" />
-            <Tooltip contentStyle={TOOLTIP} />
-            <Bar dataKey="Predicted" fill="#a78bfa" radius={[3, 3, 0, 0]} isAnimationActive={false} />
-            <Bar dataKey="Observed" fill="#22d3a6" radius={[3, 3, 0, 0]} isAnimationActive={false} />
-          </ComposedChart>
-        </ResponsiveContainer>
-      </div>
-      <details className="data-table">
-        <summary>Show calibration data as a table</summary>
-        <Table
-          caption="Predicted vs observed stockout rate by bin"
-          captionHidden={false}
-          columns={['Bin', 'Cases', 'Predicted', 'Observed']}
-        >
-          {cal.bins.map((b) => (
-            <tr key={b.range}>
-              <th scope="row">{b.range}</th>
-              <td>{b.cases}</td>
-              <td>{pct(b.predicted)}</td>
-              <td>{pct(b.observed)}</td>
-            </tr>
-          ))}
-        </Table>
-      </details>
-      <p className="muted small">
-        Noise floor = error of the generator&apos;s hidden true demand rate, the best any forecast could do on this
-        data. Calibration: stock set to 2 to 10 days of cover; predicted P(7-day demand &gt; stock) vs what happened.
-      </p>
-    </div>
-  )
-}
-
-function Detail({ row }) {
-  const s = useApi(row ? `/api/series/${row.facility_id}/${row.medicine_id}` : '/api/health', [
-    row?.facility_id,
-    row?.medicine_id,
-  ])
-  if (!row)
-    return (
-      <Card title="Details">
-        <p className="state">Choose Details on a row to see why it is at risk.</p>
-      </Card>
-    )
-  const hist = (s.data?.history || [])
-    .slice(-30)
-    .map((h) => ({ day: h.date.slice(5), demand: h.stocked_out ? null : h.qty }))
-  const fut = row.forecast?.slice(0, 14).map((v, i) => ({ day: `+${i}`, forecast: v })) || []
-  return (
-    <Card title={`${row.medicine} · ${row.facility}`}>
-      <div aria-live="polite">
-        <dl className="probs">
-          <div>
-            <dt>Within 7 days</dt>
-            <dd>
-              <RiskPill p={row.p_stockout_7} />
-            </dd>
-          </div>
-          <div>
-            <dt>Within 14 days</dt>
-            <dd>
-              <RiskPill p={row.p_stockout_14} />
-            </dd>
-          </div>
-          <div>
-            <dt>Within 30 days</dt>
-            <dd>
-              <RiskPill p={row.p_stockout_30} />
-            </dd>
-          </div>
-        </dl>
-        <p className="small">
-          Expected stockout: <strong>{row.expected_stockout_date || 'none within 30 days'}</strong> · confidence{' '}
-          <strong>{row.confidence}</strong>
-          {row.backtest_wape != null && ` (backtest WAPE ${pct(row.backtest_wape)})`}
-        </p>
-        <h3 className="h5">Why (computed drivers)</h3>
-        <ul className="drivers">
-          {row.drivers?.length ? (
-            row.drivers.map((d) => <li key={d.text}>{d.text}</li>)
-          ) : (
-            <li>No risk drivers detected.</li>
-          )}
-        </ul>
-      </div>
-      <h3 className="h5">Last 30 days of demand and the 14-day forecast</h3>
-      <div
-        role="img"
-        aria-label={`Demand history and forecast for ${row.medicine} at ${row.facility}: mean forecast ${num(row.mean_daily_demand, 1)} per day.`}
-      >
-        <ResponsiveContainer width="100%" height={150}>
-          <ComposedChart data={[...hist, ...fut]} margin={{ top: 5, right: 5, left: -25, bottom: 0 }}>
-            <CartesianGrid stroke="#1e2b4d" vertical={false} />
-            <XAxis dataKey="day" tick={TICK} interval={6} />
-            <YAxis tick={TICK} />
-            <Tooltip contentStyle={TOOLTIP} />
-            <Area dataKey="demand" name="Demand" fill="#38bdf833" stroke="#38bdf8" isAnimationActive={false} />
-            <Line
-              dataKey="forecast"
-              name="Forecast"
-              stroke="#c4b5fd"
-              strokeDasharray="4 3"
-              dot={false}
-              isAnimationActive={false}
-            />
-          </ComposedChart>
-        </ResponsiveContainer>
-      </div>
-      <h3 className="h5">Projected stock, next 30 days (median of 1,000 paths)</h3>
-      <div
-        role="img"
-        aria-label={`Projected stock starts at ${num(row.stock_p50?.[0])} units and reaches ${num(row.stock_p50?.[29])} units by day 30.`}
-      >
-        <ResponsiveContainer width="100%" height={130}>
-          <ComposedChart
-            data={row.stock_p50?.map((v, i) => ({ d: i, p50: v })) || []}
-            margin={{ top: 5, right: 5, left: -25, bottom: 0 }}
-          >
-            <CartesianGrid stroke="#1e2b4d" vertical={false} />
-            <XAxis dataKey="d" tick={TICK} />
-            <YAxis tick={TICK} />
-            <Tooltip contentStyle={TOOLTIP} />
-            <Line
-              dataKey="p50"
-              name="Median stock"
-              stroke="#22d3a6"
-              dot={false}
-              strokeWidth={2}
-              isAnimationActive={false}
-            />
-          </ComposedChart>
-        </ResponsiveContainer>
-      </div>
-    </Card>
-  )
-}
+Risk.propTypes = pagePropTypes

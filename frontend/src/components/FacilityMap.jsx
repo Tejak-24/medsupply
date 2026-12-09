@@ -1,5 +1,7 @@
+import PropTypes from 'prop-types'
 import { useId } from 'react'
 import { pct, riskLevel, riskWord } from '../api'
+import { mapFacilityShape, routeShape } from '../propShapes'
 
 const COLORS = { critical: '#ff5470', warning: '#ffb020', ok: '#22d3a6' }
 
@@ -119,4 +121,10 @@ export default function FacilityMap({ facilities = [], routes = [], height = 300
       </figcaption>
     </figure>
   )
+}
+
+FacilityMap.propTypes = {
+  facilities: PropTypes.arrayOf(mapFacilityShape),
+  routes: PropTypes.arrayOf(routeShape),
+  height: PropTypes.number,
 }

@@ -3,6 +3,7 @@ import { inr, num, useApi, withContext } from '../api'
 import FacilityMap from '../components/FacilityMap'
 import RecommendationCard from '../components/RecommendationCard'
 import { Card, DataState, Provenance, Table } from '../components/ui'
+import { pagePropTypes } from '../propShapes'
 
 export default function Redistribution({ refreshKey, onChange, facility }) {
   const recs = useApi(withContext('/api/recommendations', facility), [refreshKey])
@@ -98,3 +99,5 @@ export default function Redistribution({ refreshKey, onChange, facility }) {
     </>
   )
 }
+
+Redistribution.propTypes = pagePropTypes

@@ -3,6 +3,7 @@ import { History, RotateCcw } from 'lucide-react'
 import { api, useApi, withContext } from '../api'
 import RecommendationCard from '../components/RecommendationCard'
 import { Badge, Card, DataState, Provenance, Segmented } from '../components/ui'
+import { pagePropTypes } from '../propShapes'
 
 const TONE = { DETECTED: 'muted', GENERATED: 'info', APPROVED: 'ok', REJECTED: 'critical', OUTCOME: 'ok' }
 const FILTERS = ['PENDING', 'APPROVED', 'REJECTED', 'ALL']
@@ -96,3 +97,5 @@ export default function Decisions({ refreshKey, onChange, facility }) {
     </>
   )
 }
+
+Decisions.propTypes = pagePropTypes

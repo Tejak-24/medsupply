@@ -1,3 +1,4 @@
+import PropTypes from 'prop-types'
 import { ClipboardList, Eye } from 'lucide-react'
 import { inr, pct, useApi, withContext } from '../api'
 import { Card, DataState } from './ui'
@@ -66,4 +67,10 @@ export default function Briefing({ facility, refreshKey, go }) {
       </DataState>
     </Card>
   )
+}
+
+Briefing.propTypes = {
+  facility: PropTypes.string.isRequired,
+  refreshKey: PropTypes.number.isRequired,
+  go: PropTypes.func.isRequired,
 }

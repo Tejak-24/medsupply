@@ -21,19 +21,30 @@ REVIEW_DAYS = 14
 def plan_item(
     mu: float, sd: float, position: float, med: dict, supplier: dict, emergency: dict, p_stockout_before_delivery: float
 ) -> dict | None:
+    """Plan one purchase order for a facility x medicine, or return None if no order is needed.
+
+    Args:
+        mu: mean daily demand.
+        sd: standard deviation of daily demand.
+        position: usable stock + open orders + inbound transfers, in units.
+        med: medicine row (ven, pack_size, unit_cost, shelf_life_days).
+        supplier: the regular supplier (id, name, lead_mean, lead_sd, price_mult).
+        emergency: the emergency supplier, used when the order is urgent.
+        p_stockout_before_delivery: P(stockout before the regular supplier could deliver).
+    """
     if mu <= 0:
         return None
     z = Z.get(med["ven"], 1.645)
-    L, sdL = supplier["lead_mean"], supplier["lead_sd"]
-    rop = mu * L + z * math.sqrt(L * sd * sd + mu * mu * sdL * sdL)
+    lead, lead_sd = supplier["lead_mean"], supplier["lead_sd"]
+    rop = mu * lead + z * math.sqrt(lead * sd * sd + mu * mu * lead_sd * lead_sd)
     urgent = p_stockout_before_delivery > 0.5
     # periodic review: order now if the position will not last through the next review + lead time
     if position > rop + mu * REVIEW_DAYS and not urgent:
         return None
     chosen = emergency if urgent else supplier
-    Lc = chosen["lead_mean"]
-    S = mu * (Lc + REVIEW_DAYS) + z * sd * math.sqrt(Lc + REVIEW_DAYS)
-    q = S - position
+    chosen_lead = chosen["lead_mean"]
+    order_up_to = mu * (chosen_lead + REVIEW_DAYS) + z * sd * math.sqrt(chosen_lead + REVIEW_DAYS)
+    q = order_up_to - position
     cap = mu * med["shelf_life_days"] * 0.8
     q = min(q, cap)
     if q <= 0:
@@ -43,12 +54,12 @@ def plan_item(
     price = med["unit_cost"] * chosen["price_mult"]
     return dict(
         reorder_point=round(rop, 1),
-        order_up_to=round(S, 1),
+        order_up_to=round(order_up_to, 1),
         position=round(position, 1),
         quantity=q,
         supplier_id=int(chosen["id"]),
         supplier=chosen["name"],
-        lead_days=Lc,
+        lead_days=chosen_lead,
         unit_price=round(price, 2),
         cost=round(q * price, 2),
         urgency="URGENT" if urgent else "ROUTINE",

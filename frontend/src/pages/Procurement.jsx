@@ -2,6 +2,7 @@ import { AlertTriangle, Download, IndianRupee, Package, ShoppingCart } from 'luc
 import { inr, num, pct, useApi, withContext } from '../api'
 import RecommendationCard from '../components/RecommendationCard'
 import { Badge, Card, DataState, Kpi, Provenance, Table } from '../components/ui'
+import { pagePropTypes } from '../propShapes'
 
 export default function Procurement({ refreshKey, onChange, facility }) {
   const p = useApi(withContext('/api/procurement', facility), [refreshKey])
@@ -95,3 +96,5 @@ export default function Procurement({ refreshKey, onChange, facility }) {
     </>
   )
 }
+
+Procurement.propTypes = pagePropTypes

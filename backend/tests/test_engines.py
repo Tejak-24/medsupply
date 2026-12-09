@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 
 from app.data.generator import generate
 from app.engines import montecarlo as mc
+from app.engines import simulator
 from app.main import app
 from app.state import AppState
 
@@ -87,7 +88,8 @@ def test_api_approve_flow_updates_risk_and_audit():
     after = c.get("/api/overview").json()["data"]["kpis"]["at_risk_7d"]
     assert after <= before
     events = [e["event"] for e in c.get("/api/audit").json()["data"]["rows"] if e["recommendation_id"] == t["id"]]
-    assert "APPROVED" in events and "OUTCOME" in events
+    assert "APPROVED" in events
+    assert "OUTCOME" in events
     again = c.post(f"/api/recommendations/{t['id']}/decision", json={"decision": "approve"})
     assert again.status_code in (404, 409)
 
@@ -108,3 +110,28 @@ def test_forecast_near_noise_floor_and_probabilities_calibrated(state):
     assert cal["brier_skill_score"] > 0.3
     for b in cal["bins"]:
         assert abs(b["predicted"] - b["observed"]) < 0.1, f"miscalibrated bin {b}"
+
+
+def test_different_seeds_give_different_districts():
+    assert not generate(7).consumption.qty.equals(generate(8).consumption.qty)
+
+
+def test_monte_carlo_without_any_stock_runs_out_on_the_first_demand_day():
+    inp = mc.SeriesInput(key=(1, 1), mu=np.full(mc.HORIZON, 5.0), k=5.0, batches=[], seed=3)
+    res = mc.run(inp)
+    assert res.p_stockout(1) > 0.95
+    assert res.waste.sum() == 0
+    assert (res.unmet >= res.unmet_14).all()
+    assert (res.stockout_days >= res.stockout_days_14).all()
+
+
+@pytest.mark.parametrize("preset_id", ["closure", "stock_loss", "multi"])
+def test_every_policy_is_consistent_under_disruption(state, preset_id):
+    preset = next(p for p in simulator.PRESETS if p["id"] == preset_id)
+    out = simulator.simulate(state.ds, state.champion, state.evaluation["per_series"], preset["transforms"])
+    nothing, *_, combined = out["policies"]
+    assert combined["expected_stockout_days"] <= nothing["expected_stockout_days"]
+    for p in out["policies"]:
+        assert p["projected_waste_units"] >= 0
+        assert p["projected_waste_value"] >= 0
+        assert p["cost"] >= 0

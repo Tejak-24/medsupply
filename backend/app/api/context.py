@@ -40,7 +40,7 @@ def resolve_context(facility: str | None) -> dict:
 
 def _short(name: str) -> str:
     """'Amoxicillin 500 mg capsule' -> 'Amoxicillin'."""
-    return name.split(" ")[0]
+    return name.split(" ", maxsplit=1)[0]
 
 
 def your_action(rec: dict, ctx: dict) -> str:

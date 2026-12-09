@@ -13,6 +13,8 @@ def _csv(name: str, default: str) -> list[str]:
 
 @dataclass(frozen=True)
 class Settings:
+    """Deployment settings. Every field can be overridden with the environment variable named beside it."""
+
     # Browsers may call the API only from these origins. In production the React app is served
     # from the same origin, so no cross-origin access is needed at all.
     allowed_origins: list[str] = field(

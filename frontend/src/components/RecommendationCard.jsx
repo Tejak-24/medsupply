@@ -1,6 +1,8 @@
+import PropTypes from 'prop-types'
 import { useId, useState } from 'react'
 import { ArrowRightLeft, Check, Clock, PackagePlus, ShieldAlert, UserRound, X } from 'lucide-react'
 import { api, inr } from '../api'
+import { recommendationShape } from '../propShapes'
 import { Badge, BeforeAfter } from './ui'
 
 const TYPE = {
@@ -161,4 +163,11 @@ export default function RecommendationCard({ rec, onDecided, facility = '', comp
       )}
     </article>
   )
+}
+
+RecommendationCard.propTypes = {
+  rec: recommendationShape.isRequired,
+  onDecided: PropTypes.func,
+  facility: PropTypes.string,
+  compact: PropTypes.bool,
 }
